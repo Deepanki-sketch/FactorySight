@@ -92,7 +92,7 @@ export default function App() {
   const [showFaultLab, setShowFaultLab] = useState(false);
   const [activeTab, setActiveTab] = useState<"subsystems" | "memory">("subsystems");
 
-  const fetchState = useCallback(async () => {
+  const fetchState = useCallback(async (retries = 4) => {
     try {
       const res = await fetch("/api/state");
       if (!res.ok) throw new Error(`Backend HTTP ${res.status}`);
@@ -100,7 +100,17 @@ export default function App() {
       setData(json);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reach FactorySight API");
+      if (retries > 0) {
+        setTimeout(() => {
+          fetchState(retries - 1);
+        }, 1200);
+        return;
+      }
+      setError(
+        err instanceof Error
+          ? `${err.message} — ensure backend is running on port 8000`
+          : "Failed to reach FactorySight API"
+      );
     }
   }, []);
 

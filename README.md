@@ -49,20 +49,14 @@ Copy-Item .env.example .env
 * **Hindsight Cloud:** Add `HINDSIGHT_API_KEY` (promo code `MEMHACK1218` for \$50 credits at `https://ui.hindsight.vectorize.io`). When `HINDSIGHT_API_KEY` is omitted and `HINDSIGHT_MODE=auto`, the app runs transparently in `LOCAL_SANDBOX_FALLBACK` mode for offline demos.
 * **Groq LLM (optional):** Add `GROQ_API_KEY` to enable live LLM reasoning (`openai/gpt-oss-120b`); if omitted or unreachable, Executor falls back safely to the validated deterministic engine.
 
-### 2. Install & Run Backend + Tests
+### 2. Install & Run Backend + 3D Frontend (Single Command)
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pytest -v tests/test_factorysight.py
-.\.venv\Scripts\python.exe -m uvicorn backend.app:app --reload --port 8000
-```
-
-### 3. Run 3D Dashboard Frontend
-```powershell
-cd frontend
 npm run dev
 ```
-Open `http://localhost:5173` in your browser.
+Open `http://localhost:5173` in your browser (`npm run dev` starts both FastAPI on `:8000` and Vite on `:5173`).
 
 ---
 
