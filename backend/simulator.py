@@ -179,7 +179,7 @@ class FactorySimulator:
             l1.defect_rate_pct = 0.7
             l1.scrap_units_last_hour = 1
             return IncidentInput(
-                incident_id="INC-001",
+                incident_id="Incident-1",
                 line_id=AssemblyLineId.LINE_1,
                 shift="SHIFT_A",
                 title="Thermal Drift on Assembly Line 1",
@@ -198,7 +198,7 @@ class FactorySimulator:
             l1.defect_rate_pct = 0.9
             l1.scrap_units_last_hour = 2
             return IncidentInput(
-                incident_id="INC-002",
+                incident_id="Incident-2",
                 line_id=AssemblyLineId.LINE_1,
                 shift="SHIFT_B",
                 title="Recurring Thermal & Vibration Surge on Line 1",
@@ -217,7 +217,7 @@ class FactorySimulator:
             l1.defect_rate_pct = 1.8
             l1.scrap_units_last_hour = 4
             return IncidentInput(
-                incident_id="INC-003",
+                incident_id="Incident-3",
                 line_id=AssemblyLineId.LINE_1,
                 shift="SHIFT_B",
                 title="Escalating Bearing Thermal & Vibration Fault on Line 1",
@@ -236,7 +236,7 @@ class FactorySimulator:
         l1.defect_rate_pct = 1.4
         l1.scrap_units_last_hour = 3
         return IncidentInput(
-            incident_id=f"INC-{step:03d}",
+            incident_id=f"Incident-{step}",
             line_id=AssemblyLineId.LINE_1,
             shift="SHIFT_C",
             title="New High-Load Thermal/Vibration Escalation on Line 1",
@@ -320,7 +320,7 @@ class FactorySimulator:
                     "Predictive Maintenance": "Progressive bearing degradation confirmed likely",
                     "Quality Control": "Moderate defect elevation (2.4%)",
                     "Inventory Management": "No parts consumed yet",
-                    "Production Planning": "342 UPH temporary, high risk of forced emergency trip",
+                    "Production Planning": "342 units/hr temporary, high risk of forced emergency trip",
                 },
             )
 

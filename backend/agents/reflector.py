@@ -31,7 +31,7 @@ class ReflectorAgent:
 
         expected_vs_actual: Dict[str, str] = {
             "temperature": f"Expected {expected.expected_temp_trend} vs Actual Line 1={outcome.post_line1_temp_c:.1f}C",
-            "throughput_uph": f"Expected {expected.expected_throughput_uph:.1f} UPH vs Actual {outcome.post_total_throughput_uph:.1f} UPH",
+            "throughput_uph": f"Expected {expected.expected_throughput_uph:.1f} units/hr vs Actual {outcome.post_total_throughput_uph:.1f} units/hr",
             "scrap_rate_pct": f"Expected {expected.expected_scrap_rate_pct:.2f}% vs Actual {outcome.post_scrap_rate_pct:.2f}%",
             "downtime_min": f"Expected {expected.expected_downtime_minutes} min vs Actual {outcome.downtime_minutes} min",
         }
@@ -42,7 +42,7 @@ class ReflectorAgent:
         contradictions: List[str] = []
         confirmed_facts: List[str] = [
             f"Action executed: {action.value} on {incident.line_id.value}.",
-            f"Post-action plant throughput={outcome.post_total_throughput_uph:.1f} UPH, avg scrap={outcome.post_scrap_rate_pct:.2f}%.",
+            f"Post-action plant throughput={outcome.post_total_throughput_uph:.1f} units/hr, avg scrap={outcome.post_scrap_rate_pct:.2f}%.",
         ]
         hypotheses: List[str] = []
 
@@ -58,7 +58,7 @@ class ReflectorAgent:
                 "70% speed derating temporarily cools Line 1 but causes delayed scrap spikes (~3.9%) and leaves mechanical wear unresolved."
             )
             conditions = "Applies when Line 1 temp is 83-88C and 70% derate is run >90 minutes."
-            short_summary = "INC-001 (70% derate): cooled temp to 77.8C, but caused delayed 3.9% QC scrap spike."
+            short_summary = "Incident-1 (70% derate): cooled temp to 77.8C, but caused delayed 3.9% QC scrap spike."
             tags = ["line_1", "derate_70", "quality_scrap", "delayed_effect"]
 
         elif action == ActionType.DERATE_85:
@@ -73,35 +73,35 @@ class ReflectorAgent:
                 "85% speed derating is insufficient to prevent thermal rebound when vibration >=6.5 mm/s on worn bearing lot; escalate to isolation."
             )
             conditions = "Conditional: applies when vibration >=6.5 mm/s and bearing wear index >0.55 (not all 85% cases)."
-            short_summary = "INC-002 (85% derate): temp rebounded to 91.2C, vibration 7.3 mm/s; insufficient cooling margin."
+            short_summary = "Incident-2 (85% derate): temp rebounded to 91.2C, vibration 7.3 mm/s; insufficient cooling margin."
             tags = ["line_1", "derate_85", "thermal_rebound", "vibration"]
 
         elif action == ActionType.CONTROLLED_SHUTDOWN:
             classification = "MIXED"
             contradictions.append(
                 "Controlled shutdown prevented safety failure and confirmed faulty LOT-HYD-2026-B4 bearing, "
-                "but unbuffered stoppage dropped total output to 240/360 UPH and delayed ORD-HYD-101."
+                "but unbuffered stoppage dropped total output to 240/360 units/hr and delayed ORD-HYD-101."
             )
             confirmed_facts.append(outcome.maintenance_diagnosis)
             revised_lesson = (
                 "Unbuffered Line 1 controlled shutdown protects equipment and catches faulty bearing lot LOT-HYD-2026-B4, "
-                "but drops plant output to 240 UPH. Next comparable surge should isolate Line 1 AND redistribute load to Lines 2 & 3."
+                "but drops plant output to 240 units/hr. Next comparable surge should isolate Line 1 AND redistribute load to Lines 2 & 3."
             )
-            conditions = "Applies when Line 2 & Line 3 are healthy (<80C) with spare capacity >=70 UPH."
-            short_summary = "INC-003 (Controlled Shutdown): stopped safely, replaced LOT-HYD-2026-B4, but lost 120 UPH without load redistribution."
+            conditions = "Applies when Line 2 & Line 3 are healthy (<80C) with spare capacity >=70 units/hr."
+            short_summary = "Incident-3 (Controlled Shutdown): stopped safely, replaced LOT-HYD-2026-B4, but lost 120 units/hr without load redistribution."
             tags = ["line_1", "shutdown", "bearing_lot_b4", "throughput_loss", "redistribute"]
 
         elif action == ActionType.ISOLATE_AND_REDISTRIBUTE:
             classification = "SUCCESS"
             confirmed_facts.append(
-                "Proactive Line 1 isolation + 50/50 load redistribution to Lines 2 & 3 sustained 330/360 UPH (91.7%) with 0.40% scrap."
+                "Proactive Line 1 isolation + 50/50 load redistribution to Lines 2 & 3 sustained 330/360 units/hr (91.7%) with 0.40% scrap."
             )
             revised_lesson = (
                 "Reinforced: When Line 1 escalates (temp >=88C, vib >=7.0 mm/s) and Lines 2 & 3 have spare capacity, "
-                "ISOLATE_AND_REDISTRIBUTE outperforms both derating (avoids scrap/rebound) and unbuffered shutdown (avoids 120 UPH loss)."
+                "ISOLATE_AND_REDISTRIBUTE outperforms both derating (avoids scrap/rebound) and unbuffered shutdown (avoids 120 units/hr loss)."
             )
             conditions = "Valid only while Lines 2 & 3 remain <=82C and <=62% plant load share per line."
-            short_summary = "INC-004 (Isolate + Redistribute): Line 1 stopped safely; Lines 2 & 3 held 330/360 UPH and 0.40% scrap."
+            short_summary = "Incident-4 (Isolate + Redistribute): Line 1 stopped safely; Lines 2 & 3 held 330/360 units/hr and 0.40% scrap."
             tags = ["line_1", "isolate_and_redistribute", "line_2", "line_3", "load_balancing", "success"]
 
         else:

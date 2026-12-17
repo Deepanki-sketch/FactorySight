@@ -238,7 +238,7 @@ class ExecutorAgent:
                 ),
                 "confidence": 0.89,
                 "uncertainty_notes": [
-                    "Unbuffered shutdown reduces plant output to 240/360 UPH during 45-min maintenance window."
+                    "Unbuffered shutdown reduces plant output to 240/360 units/hr during 45-min maintenance window."
                 ],
                 "expected_temp_trend": "COOLING_TO_AMBIENT",
                 "expected_throughput_uph": 240.0,
@@ -325,7 +325,7 @@ class ExecutorAgent:
                 {"agent": "Predictive Maintenance", "step": f"Urgency={bundle.predictive_maintenance.urgency}, Confidence={bundle.predictive_maintenance.confidence_status}"},
                 {"agent": "Quality Control", "step": f"Defect={bundle.quality_control.defect_rate_pct}%, Scrap={bundle.quality_control.scrap_units_last_hour}"},
                 {"agent": "Inventory Management", "step": f"Part={bundle.inventory_management.required_part_id}, Qty={bundle.inventory_management.available_quantity}"},
-                {"agent": "Production Planning", "step": f"Plant={bundle.production_planning.current_total_throughput_uph}/{bundle.production_planning.target_total_throughput_uph} UPH"},
+                {"agent": "Production Planning", "step": f"Plant={bundle.production_planning.current_total_throughput_uph}/{bundle.production_planning.target_total_throughput_uph} units/hr"},
             ]
         )
 

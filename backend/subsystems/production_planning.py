@@ -42,22 +42,22 @@ class ProductionPlanningSubsystem:
             "DERATE_70": {
                 "projected_total_uph": round(base_other_uph + affected.target_uph * 0.70, 1),
                 "downtime_minutes": 0,
-                "note": "Preserves partial Line 1 flow (~84 UPH) but risks thermal dwell quality loss.",
+                "note": "Preserves partial Line 1 flow (~84 units/hr) but risks thermal dwell quality loss.",
             },
             "DERATE_85": {
                 "projected_total_uph": round(base_other_uph + affected.target_uph * 0.85, 1),
                 "downtime_minutes": 0,
-                "note": "Higher immediate UPH (~102 UPH on Line 1) but insufficient thermal relief under load.",
+                "note": "Higher immediate output (~102 units/hr on Line 1) but insufficient thermal relief under load.",
             },
             "CONTROLLED_SHUTDOWN": {
                 "projected_total_uph": round(base_other_uph, 1),
                 "downtime_minutes": 45,
-                "note": "Zero Line 1 output (240/360 UPH plant total) causing SLA order delay unless load is rebalanced.",
+                "note": "Zero Line 1 output (240/360 units/hr plant total) causing order delay unless load is rebalanced.",
             },
             "ISOLATE_AND_REDISTRIBUTE": {
                 "projected_total_uph": round(min(factory_state.target_total_uph, base_other_uph + total_spare_uph), 1),
                 "downtime_minutes": 20,
-                "note": "Safely stops Line 1 for service while routing +90 UPH across Lines 2 & 3 (330/360 UPH sustained).",
+                "note": "Safely stops Line 1 for service while routing +90 units/hr across Lines 2 & 3 (330/360 units/hr sustained).",
             },
         }
 

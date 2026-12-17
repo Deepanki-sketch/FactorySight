@@ -44,6 +44,11 @@ const STATUS_LABELS: Record<string, string> = {
   FAILURE: "Failed",
 };
 
+function formatIncidentId(id?: string | null): string {
+  if (!id) return "Incident";
+  return id.replace(/^INC-0*/i, "Incident ").replace(/-/g, " ");
+}
+
 function badgeClass(status: string): string {
   switch (status) {
     case "NOMINAL":
@@ -530,7 +535,7 @@ export default function App() {
               fontSize: 12.5,
             }}
           >
-            <strong>Hindsight Warning ({latestHindsightError.incident_id || "BANK"}):</strong>{" "}
+            <strong>Hindsight Warning ({latestHindsightError.incident_id ? formatIncidentId(latestHindsightError.incident_id) : "BANK"}):</strong>{" "}
             {latestHindsightError.summary.slice(0, 220)}
           </div>
         )}
@@ -723,7 +728,7 @@ export default function App() {
                     externalPreset={activeTour.preset}
                     activeAgentStep={
                       latestRecord
-                        ? `${latestRecord.incident.incident_id}: ${
+                        ? `${formatIncidentId(latestRecord.incident.incident_id)}: ${
                             ACTION_LABELS[latestRecord.recommendation.recommended_action]
                           }`
                         : `${activeTour.code} · ${activeTour.title}`
@@ -881,7 +886,7 @@ export default function App() {
                 <div style={{ flex: "1 1 360px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14, color: "var(--text-navy)" }}>
                     <ShieldAlert size={17} color="#C94B40" />
-                    <span>Human Approval Needed ({pendingId})</span>
+                    <span>Human Approval Needed ({formatIncidentId(pendingId)})</span>
                   </div>
                   <p style={{ marginTop: 4, fontSize: 13, color: "#223746" }}>
                     AI recommends <strong>{ACTION_LABELS[latestRecord.recommendation.recommended_action]}</strong>: {latestRecord.recommendation.rationale}
@@ -918,7 +923,7 @@ export default function App() {
                     height={560}
                     activeAgentStep={
                       latestRecord
-                        ? `${latestRecord.incident.incident_id}: ${
+                        ? `${formatIncidentId(latestRecord.incident.incident_id)}: ${
                             ACTION_LABELS[latestRecord.recommendation.recommended_action]
                           }`
                         : "3-LINE LIVE OPERATIONS"
@@ -1014,7 +1019,7 @@ export default function App() {
                   {recalledCount > 0 ? (
                     <span className="badge badge-orange">
                       <Sparkles size={11} /> Active Recall: Used {recalledCount} memories for{" "}
-                      {latestRecord?.incident.incident_id}
+                      {formatIncidentId(latestRecord?.incident.incident_id)}
                     </span>
                   ) : (
                     <span className="badge badge-neutral">
@@ -1057,7 +1062,7 @@ export default function App() {
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                           <strong className="mono" style={{ fontSize: 12, color: "var(--text-cream-bright)" }}>
-                            Memory #{idx + 1} · {rec.incident.incident_id}
+                            Memory #{idx + 1} · {formatIncidentId(rec.incident.incident_id)}
                           </strong>
                           <span className={`badge ${wasRecalled ? "badge-orange" : "badge-nominal"}`}>
                             {wasRecalled ? "RECALLED NOW" : "RETAINED"}
@@ -1084,7 +1089,7 @@ export default function App() {
                     <div>
                       <span className="section-kicker">Action & Recall</span>
                       <h2 className="panel-title" style={{ marginTop: 2 }}>
-                        Executor · {latestRecord.incident.incident_id}
+                        Executor · {formatIncidentId(latestRecord.incident.incident_id)}
                       </h2>
                     </div>
                     <span className="badge badge-orange">
@@ -1131,7 +1136,7 @@ export default function App() {
                         <div key={m.memory_id} className="memory-card-item">
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 3 }}>
                             <strong className="mono" style={{ fontSize: 11.5, color: "var(--text-cream-bright)" }}>
-                              {m.incident_id || m.memory_id}
+                              {m.incident_id ? formatIncidentId(m.incident_id) : m.memory_id}
                             </strong>
                             <span className="mono" style={{ fontSize: 11, color: "var(--accent-orange)" }}>
                               score {m.relevance_score}
@@ -1227,7 +1232,7 @@ export default function App() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <GitCompare size={16} color="#E66A38" />
                     <h2 className="panel-title">
-                      Proof of Learning: Stateless vs. Hindsight ({latestRecord.incident.incident_id})
+                      Proof of Learning: Stateless vs. Hindsight ({formatIncidentId(latestRecord.incident.incident_id)})
                     </h2>
                   </div>
 
@@ -1292,7 +1297,7 @@ export default function App() {
                   className={`nav-tab ${activeTab === "subsystems" ? "nav-tab-active" : ""}`}
                   onClick={() => setActiveTab("subsystems")}
                 >
-                  Five Mandatory Subsystems {latestRecord ? `(${latestRecord.incident.incident_id})` : ""}
+                  Five Mandatory Subsystems {latestRecord ? `(${formatIncidentId(latestRecord.incident.incident_id)})` : ""}
                 </button>
                 <button
                   type="button"
@@ -1445,7 +1450,7 @@ export default function App() {
                             >
                               {entry.operation} · {entry.mode}
                             </span>
-                            <span className="mono text-muted" style={{ fontSize: 11 }}>{entry.incident_id || "BANK"}</span>
+                            <span className="mono text-muted" style={{ fontSize: 11 }}>{entry.incident_id ? formatIncidentId(entry.incident_id) : "BANK"}</span>
                           </div>
                           <div style={{ fontSize: 12.5, color: "var(--text-cream)" }}>{entry.summary}</div>
                         </div>
@@ -1466,7 +1471,7 @@ export default function App() {
                       {[...data.incidents].reverse().map((rec) => (
                         <div key={rec.incident.incident_id} className="timeline-item">
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <strong style={{ fontSize: 13 }}>{rec.incident.incident_id} — {rec.incident.title}</strong>
+                            <strong style={{ fontSize: 13 }}>{formatIncidentId(rec.incident.incident_id)} — {rec.incident.title}</strong>
                             <span className={`badge ${badgeClass(rec.reflection?.outcome_classification || "NOMINAL")}`}>
                               {ACTION_LABELS[rec.recommendation.recommended_action]}
                             </span>
