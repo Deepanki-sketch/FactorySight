@@ -442,31 +442,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Digital Twin 3-Path Comparison + Hindsight Check */}
-                <div className="subcard-soft">
-                  <div className="section-title" style={{ marginBottom: 6 }}>
-                    Digital Twin: 3 Simulated Paths vs. Hindsight
-                  </div>
-                  <div className="metric-row">
-                    <span className="muted">Path A · Slow Line 1 (70–85%)</span>
-                    <span className="mono" style={{ fontSize: 11 }}>
-                      324–342 units/hr {recalledCount > 0 ? "⚠ Past scrap/reheat" : "· Looks OK virtually"}
-                    </span>
-                  </div>
-                  <div className="metric-row">
-                    <span className="muted">Path B · Stop Line 1 Cold</span>
-                    <span className="mono" style={{ fontSize: 11 }}>
-                      240 units/hr {recalledCount >= 2 ? "⚠ Past 120/hr loss" : "· Safe fallback"}
-                    </span>
-                  </div>
-                  <div className="metric-row">
-                    <span className="muted">Path C · Stop + Shift to Lines 2 & 3</span>
-                    <span className="mono" style={{ fontSize: 11, color: "#0f766e", fontWeight: 700 }}>
-                      330 units/hr · 0.4% scrap
-                    </span>
-                  </div>
-                </div>
-
                 {latestRecord.reflection && (
                   <div style={{ padding: "10px 12px", borderRadius: 10, background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
