@@ -96,9 +96,9 @@ class ExecutorAgent:
             "expected_temp_trend (string), expected_throughput_uph (number), expected_scrap_rate_pct (number), "
             "expected_downtime_minutes (int), key_risks (list of strings). "
             "Rules: (1) If machine_monitoring.data_missing is true, choose CONTROLLED_SHUTDOWN for sensor inspection. "
-            "(2) Do NOT choose ISOLATE_AND_REDISTRIBUTE unless recalled_memories shows prior derating AND unbuffered shutdown failures/penalties. "
-            "(3) For an initial thermal drift (<88.5C) with no recalled derating failures, choose DERATE_70. "
-            "(4) If recalled_memories shows 70% caused delayed scrap and no 85% failure yet (<89C), test DERATE_85. "
+            "(2) Do NOT repeat DERATE_70 if recalled_memories mentions 70% or DERATE_70 caused scrap/defects — try DERATE_85 if temp < 89C and no 85% failure is in memory. "
+            "(3) Do NOT choose ISOLATE_AND_REDISTRIBUTE unless recalled_memories shows prior derating AND unbuffered shutdown output loss/penalties (e.g., 240 units/hr or shutdown). "
+            "(4) For an initial thermal drift (<88.5C) with no recalled derating failures, choose DERATE_70. "
             "(5) Compare current readings with recalled Hindsight lessons; never fabricate memories."
         )
         user_payload = {

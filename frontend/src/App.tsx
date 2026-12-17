@@ -94,11 +94,17 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
 }
 
 const SCENARIO_STEPS = [
-  { step: 1, label: "1st Fault (New)" },
-  { step: 2, label: "2nd Fault (Recall)" },
-  { step: 3, label: "Severe Fault" },
-  { step: 4, label: "Smart Shift + Compare" },
+  { step: 1, label: "Thermal Drift" },
+  { step: 2, label: "Recurring Surge" },
+  { step: 3, label: "Bearing Fault" },
+  { step: 4, label: "Memory vs. Stateless" },
 ];
+
+function formatIncidentName(incidentId?: string | null): string {
+  if (!incidentId) return "Incident";
+  const match = incidentId.match(/INC-0*(\d+)/i);
+  return match ? `Incident #${match[1]}` : incidentId;
+}
 
 export default function App() {
   const [data, setData] = useState<DashboardState | null>(null);
@@ -363,7 +369,7 @@ export default function App() {
               factoryState={data.factory_state}
               activeAgentStep={
                 latestRecord
-                  ? `${latestRecord.incident.incident_id}: ${
+                  ? `${formatIncidentName(latestRecord.incident.incident_id)}: ${
                       ACTION_LABELS[latestRecord.recommendation.recommended_action]
                     }`
                   : undefined
@@ -399,12 +405,12 @@ export default function App() {
                   Start from scratch or load past shift memories.
                 </p>
                 <p className="muted" style={{ margin: 0 }}>
-                  Click <strong>1st Fault (New)</strong> to see a fresh problem, then click{" "}
-                  <strong>Repeat Fault</strong> to watch Hindsight remember what went wrong last time and choose a better fix.
+                  Click <strong>1. Thermal Drift</strong> to see how the AI handles a new problem, then click{" "}
+                  <strong>Repeat Fault</strong> (or Steps 2–4) to watch Hindsight recall past consequences and pick a smarter path.
                 </p>
                 <div className="pill-row">
                   <button className="btn btn-accent" disabled={loading} onClick={() => runStep(1)}>
-                    Start 1st Fault
+                    1. Start Thermal Drift
                   </button>
                   <button className="btn" disabled={loading} onClick={runSeedPast}>
                     <History size={13} /> Load 3 Past Incidents
@@ -416,7 +422,7 @@ export default function App() {
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
                     <span className="section-title" style={{ margin: 0 }}>
-                      <Cpu size={13} /> AI Decision ({latestRecord.incident.incident_id})
+                      <Cpu size={13} /> AI Decision ({formatIncidentName(latestRecord.incident.incident_id)})
                     </span>
                     <span className="badge badge-blue">
                       {ACTION_LABELS[latestRecord.recommendation.recommended_action]}
@@ -432,6 +438,31 @@ export default function App() {
                       {recalledCount > 0
                         ? `Recalled ${recalledCount} Past ${recalledCount === 1 ? "Memory" : "Memories"}`
                         : "New Fault (0 Past Memories)"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Digital Twin 3-Path Comparison + Hindsight Check */}
+                <div className="subcard-soft">
+                  <div className="section-title" style={{ marginBottom: 6 }}>
+                    Digital Twin: 3 Simulated Paths vs. Hindsight
+                  </div>
+                  <div className="metric-row">
+                    <span className="muted">Path A · Slow Line 1 (70–85%)</span>
+                    <span className="mono" style={{ fontSize: 11 }}>
+                      324–342 units/hr {recalledCount > 0 ? "⚠ Past scrap/reheat" : "· Looks OK virtually"}
+                    </span>
+                  </div>
+                  <div className="metric-row">
+                    <span className="muted">Path B · Stop Line 1 Cold</span>
+                    <span className="mono" style={{ fontSize: 11 }}>
+                      240 units/hr {recalledCount >= 2 ? "⚠ Past 120/hr loss" : "· Safe fallback"}
+                    </span>
+                  </div>
+                  <div className="metric-row">
+                    <span className="muted">Path C · Stop + Shift to Lines 2 & 3</span>
+                    <span className="mono" style={{ fontSize: 11, color: "#0f766e", fontWeight: 700 }}>
+                      330 units/hr · 0.4% scrap
                     </span>
                   </div>
                 </div>
@@ -468,7 +499,8 @@ export default function App() {
           <div className="pill-row">
             {recalledCount > 0 ? (
               <span className="badge badge-blue">
-                <Sparkles size={11} /> Active Recall: Used {recalledCount} saved memories for {latestRecord?.incident.incident_id}
+                <Sparkles size={11} /> Active Recall: Used {recalledCount} saved memories for{" "}
+                {formatIncidentName(latestRecord?.incident.incident_id)}
               </span>
             ) : (
               <span className="badge badge-neutral">
@@ -501,7 +533,7 @@ export default function App() {
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                     <strong style={{ fontSize: 12 }}>
-                      Memory #{idx + 1} · {rec.incident.incident_id}
+                      Memory #{idx + 1} · {formatIncidentName(rec.incident.incident_id)}
                     </strong>
                     <span className={`badge ${wasRecalled ? "badge-blue" : "badge-nominal"}`}>
                       {wasRecalled ? "RECALLED NOW" : "RETAINED"}
@@ -524,7 +556,7 @@ export default function App() {
       {latestRecord?.stateless_comparison && (
         <section className="card" style={{ borderColor: "#a7f3d0" }}>
           <h2 className="section-title">
-            <GitCompare size={14} /> Proof of Learning: Without Memory vs. With Hindsight ({latestRecord.incident.incident_id})
+            <GitCompare size={14} /> Proof of Learning: Without Memory vs. With Hindsight ({formatIncidentName(latestRecord.incident.incident_id)})
           </h2>
           <div className="grid-2">
             <div style={{ padding: 12, borderRadius: 10, background: "#fff1f2", border: "1px solid #fecdd3" }}>
@@ -614,7 +646,7 @@ export default function App() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div className="tabs-bar">
           <button className={`tab-btn ${activeTab === "subsystems" ? "active" : ""}`} onClick={() => setActiveTab("subsystems")}>
-            5 Factory Departments {latestRecord ? `(${latestRecord.incident.incident_id})` : ""}
+            5 Factory Departments {latestRecord ? `(${formatIncidentName(latestRecord.incident.incident_id)})` : ""}
           </button>
           <button className={`tab-btn ${activeTab === "memory" ? "active" : ""}`} onClick={() => setActiveTab("memory")}>
             Hindsight Raw Log & Timeline ({data?.hindsight_activity.length ?? 0})
@@ -721,7 +753,9 @@ export default function App() {
               [...data.incidents].reverse().map((rec) => (
                 <div key={rec.incident.incident_id} className="metric-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
                   <div style={{ display: "flex", width: "100%", justifyContent: "space-between" }}>
-                    <strong style={{ fontSize: 12 }}>{rec.incident.incident_id} — {rec.incident.title}</strong>
+                    <strong style={{ fontSize: 12 }}>
+                      {formatIncidentName(rec.incident.incident_id)} — {rec.incident.title}
+                    </strong>
                     <span className={`badge ${badgeClass(rec.reflection?.outcome_classification || "NOMINAL")}`}>
                       {ACTION_LABELS[rec.recommendation.recommended_action]}
                     </span>
