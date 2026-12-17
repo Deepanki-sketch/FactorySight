@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   Brain,
   Check,
   CheckCircle2,
@@ -17,7 +18,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import { Factory3DScene } from "./components/Factory3DScene";
+import { Factory3DScene, type CameraPreset } from "./components/Factory3DScene";
 import type { AssemblyLineId, DashboardState, IncidentRunRecord } from "./types";
 
 function badgeClass(status: string): string {
@@ -36,24 +37,24 @@ function badgeClass(status: string): string {
     case "LOAD_BOOSTED":
     case "SHUTDOWN":
     case "HINDSIGHT_CLOUD":
-      return "badge-blue";
+      return "badge-orange";
     default:
       return "badge-neutral";
   }
 }
 
-function Sparkline({
-  values,
-  color,
-}: {
-  values: number[];
-  color: string;
-}) {
+function lineStatusClass(status: string, stale: boolean): string {
+  if (stale || status === "WARNING" || status === "DERATED") return "line-row-warning";
+  if (status === "CRITICAL" || status === "SHUTDOWN") return "line-row-critical";
+  return "line-row-nominal";
+}
+
+function Sparkline({ values, color }: { values: number[]; color: string }) {
   if (!values || values.length < 2) return null;
   const min = Math.min(...values) - 1;
   const max = Math.max(...values) + 1;
-  const w = 110;
-  const h = 28;
+  const w = 96;
+  const h = 26;
   const pts = values
     .map((v, i) => {
       const x = (i / (values.length - 1)) * w;
@@ -83,14 +84,149 @@ const SCENARIO_STEPS = [
   { step: 4, label: "Memory vs. Stateless" },
 ];
 
+const TOUR_STOPS: {
+  preset: CameraPreset;
+  code: string;
+  title: string;
+  detail: string;
+}[] = [
+  {
+    preset: "overview",
+    code: "00",
+    title: "Plant Floor",
+    detail: "Three coupled assembly lines linked by an overhead Hindsight Relay Cabinet.",
+  },
+  {
+    preset: "line1",
+    code: "L1",
+    title: "Line 1 — Spindle",
+    detail: "Primary CNC enclosure, cooling manifold, and thermal/vibration watch.",
+  },
+  {
+    preset: "line2",
+    code: "L2",
+    title: "Line 2 — Drive",
+    detail: "Twin-column servo drive press with spare absorption up to safety cap.",
+  },
+  {
+    preset: "line3",
+    code: "L3",
+    title: "Line 3 — Packaging",
+    detail: "Heat-seal tunnel and carton inspection checking downstream scrap effects.",
+  },
+];
+
+const LEARNING_STAGES = [
+  {
+    id: "01",
+    name: "Experience",
+    desc: "Three production lines stream telemetry across thermal, vibration, yield, and stock conditions.",
+    accent: "#64866A",
+  },
+  {
+    id: "02",
+    name: "Retain",
+    desc: "Actions, context conditions, and delayed 2-hour consequences commit to the shared Hindsight bank.",
+    accent: "#E66A38",
+  },
+  {
+    id: "03",
+    name: "Recall",
+    desc: "Executor pulls verified cross-functional precedents before proposing line changes.",
+    accent: "#EAE6DC",
+  },
+  {
+    id: "04",
+    name: "Reflect",
+    desc: "Reflector compares expected vs. actual outcomes and revises beliefs under hard safety caps.",
+    accent: "#D9A441",
+  },
+];
+
+const CINEMATIC_BEATS: {
+  stage: number;
+  preset: CameraPreset;
+  durationMs: number;
+  kicker: string;
+  title: string;
+  subtitle: string;
+}[] = [
+  {
+    stage: 0,
+    preset: "overview",
+    durationMs: 1000,
+    kicker: "01 / 06 · Standby Plant Floor",
+    title: "FactoryMind Manufacturing Cell",
+    subtitle: "Dark operational standby across three coupled assembly lines.",
+  },
+  {
+    stage: 1,
+    preset: "line1",
+    durationMs: 1200,
+    kicker: "02 / 06 · Line 1 — Spindle",
+    title: "Line 1 — Spindle",
+    subtitle: "High-speed CNC enclosure illuminated under live thermal & vibration telemetry.",
+  },
+  {
+    stage: 2,
+    preset: "line2",
+    durationMs: 1200,
+    kicker: "03 / 06 · Line 2 — Drive",
+    title: "Line 2 — Drive",
+    subtitle: "Modular servo press ready for controlled load absorption.",
+  },
+  {
+    stage: 3,
+    preset: "line3",
+    durationMs: 1200,
+    kicker: "04 / 06 · Line 3 — Packaging",
+    title: "Line 3 — Packaging",
+    subtitle: "Heat-seal inspection station tracking downstream quality impact.",
+  },
+  {
+    stage: 4,
+    preset: "agents",
+    durationMs: 1300,
+    kicker: "05 / 06 · Connected Reasoning",
+    title: "Executor · Reflector · Shared Hindsight Memory",
+    subtitle: "Five subsystems report into one persistent memory bank gated by deterministic safety limits.",
+  },
+  {
+    stage: 5,
+    preset: "overview",
+    durationMs: 1300,
+    kicker: "06 / 06 · FactoryMind",
+    title: "Industrial Intelligence That Learns From Consequences.",
+    subtitle: "Opening Plant Overview...",
+  },
+];
+
+const INTRO_SEEN_KEY = "factorymind_intro_seen";
+
+function shouldSkipCinematicOnBoot(): boolean {
+  if (typeof window === "undefined") return true;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return true;
+  try {
+    return window.sessionStorage.getItem(INTRO_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [data, setData] = useState<DashboardState | null>(null);
+  const [view, setView] = useState<"intro" | "console">("intro");
+  const [introCompleted, setIntroCompleted] = useState<boolean>(shouldSkipCinematicOnBoot);
+  const [cinematicIdx, setCinematicIdx] = useState<number>(0);
+  const [tourIdx, setTourIdx] = useState(0);
+  const [tourAuto, setTourAuto] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [injectStale, setInjectStale] = useState(false);
   const [simOutage, setSimOutage] = useState(false);
   const [showFaultLab, setShowFaultLab] = useState(false);
   const [activeTab, setActiveTab] = useState<"subsystems" | "memory">("subsystems");
+  const [compareFocus, setCompareFocus] = useState<"split" | "stateless" | "hindsight">("split");
 
   const fetchState = useCallback(async (retries = 4) => {
     try {
@@ -109,7 +245,7 @@ export default function App() {
       setError(
         err instanceof Error
           ? `${err.message} — ensure backend is running on port 8000`
-          : "Failed to reach FactorySight API"
+          : "Failed to reach FactoryMind API"
       );
     }
   }, []);
@@ -117,6 +253,61 @@ export default function App() {
   useEffect(() => {
     fetchState();
   }, [fetchState]);
+
+  const finishIntro = useCallback(() => {
+    setIntroCompleted(true);
+    try {
+      window.sessionStorage.setItem(INTRO_SEEN_KEY, "1");
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  }, []);
+
+  const replayIntro = () => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    setCinematicIdx(0);
+    setIntroCompleted(false);
+    setView("intro");
+  };
+
+  // Timed ~7.2s cinematic sequence before the existing Overview (runs once, never blocks Console)
+  useEffect(() => {
+    if (view !== "intro" || introCompleted || !data) return;
+    const beat = CINEMATIC_BEATS[cinematicIdx];
+    const timer = window.setTimeout(() => {
+      if (cinematicIdx + 1 < CINEMATIC_BEATS.length) {
+        setCinematicIdx((i) => i + 1);
+      } else {
+        finishIntro();
+      }
+    }, beat.durationMs);
+    return () => window.clearTimeout(timer);
+  }, [view, introCompleted, data, cinematicIdx, finishIntro]);
+
+  // Sequential camera reveal on the Overview after cinematic intro finishes
+  useEffect(() => {
+    if (view !== "intro" || !introCompleted || !tourAuto) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+
+    const timer = window.setInterval(() => {
+      setTourIdx((prev) => (prev + 1) % TOUR_STOPS.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [view, introCompleted, tourAuto]);
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const xPct = (((e.clientX - rect.left) / rect.width) * 100).toFixed(1);
+    const yPct = (((e.clientY - rect.top) / rect.height) * 100).toFixed(1);
+    e.currentTarget.style.setProperty("--mx", `${xPct}%`);
+    e.currentTarget.style.setProperty("--my", `${yPct}%`);
+  };
 
   const runStep = async (step: number) => {
     setLoading(true);
@@ -187,396 +378,932 @@ export default function App() {
   const currentStep = data?.factory_state.scenario_step ?? 0;
   const lineOrder: AssemblyLineId[] = ["LINE_1", "LINE_2", "LINE_3"];
 
+  const hindsightBadgeText =
+    data?.hindsight_mode === "HINDSIGHT_CLOUD"
+      ? "Hindsight Cloud"
+      : data?.hindsight_mode === "UNAVAILABLE"
+      ? "Memory Offline"
+      : "Memory Sandbox";
+
+  const activeTour = TOUR_STOPS[tourIdx];
+
   return (
-    <div className="app-shell">
-      {/* Unified Command Header + 4-Step Incident Pipeline */}
-      <header className="card nav-shell">
-        <div className="brand-wrap">
-          <div className="brand-mark">FS</div>
-          <div>
-            <h1 className="brand-title">FactorySight</h1>
-            <p className="brand-sub">Hack with Hyderabad 4.0 · Devnovate × Hindsight</p>
+    <div className="app-shell" onMouseMove={handleCanvasMouseMove}>
+      {/* Frosted-Glass Sticky Navigation */}
+      <header className="glass-nav">
+        <div className="nav-inner">
+          <div className="brand-group">
+            <div className="brand-mark">FM</div>
+            <div>
+              <div className="brand-title">FactoryMind</div>
+              <div className="brand-sub">Industrial Decision Intelligence · Hack with Hyderabad 4.0</div>
+            </div>
           </div>
-        </div>
 
-        <nav className="stepper" aria-label="Incident Learning Sequence">
-          {SCENARIO_STEPS.map(({ step, label }) => {
-            const isDone = completedSteps >= step;
-            const isActive = currentStep === step && !isDone;
-            const cls =
-              step === 4 && !isDone
-                ? "step-btn step-final"
-                : isDone
-                ? "step-btn step-done"
-                : isActive
-                ? "step-btn step-active"
-                : "step-btn";
-            return (
+          <div className="nav-actions">
+            <nav className="nav-tabs" role="tablist" aria-label="Workspace View">
               <button
-                key={step}
-                className={cls}
-                disabled={loading || !!pendingId}
-                onClick={() => runStep(step)}
+                type="button"
+                role="tab"
+                aria-selected={view === "intro"}
+                className={`nav-tab ${view === "intro" ? "nav-tab-active" : ""}`}
+                onClick={() => setView("intro")}
               >
-                <span className="step-num">{isDone ? <Check size={11} /> : step}</span>
-                {label}
+                Overview
               </button>
-            );
-          })}
-        </nav>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === "console"}
+                className={`nav-tab ${view === "console" ? "nav-tab-active" : ""}`}
+                onClick={() => {
+                  finishIntro();
+                  setView("console");
+                }}
+              >
+                Operations Console
+              </button>
+            </nav>
 
-        <div className="pill-row">
-          <span className={`badge ${badgeClass(data?.hindsight_mode || "LOCAL_SANDBOX_FALLBACK")}`}>
-            <Brain size={12} /> {data?.hindsight_mode === "HINDSIGHT_CLOUD" ? "Hindsight Cloud" : data?.hindsight_mode === "UNAVAILABLE" ? "Memory Offline" : "Memory Sandbox"}
-          </span>
-          <button className="btn" onClick={() => setShowFaultLab((v) => !v)}>
-            <SlidersHorizontal size={12} /> Test Lab
-          </button>
-          <button className="btn" disabled={loading} onClick={handleReset}>
-            <RefreshCw size={12} /> Reset
-          </button>
+            <div className="pill-row">
+              <span className={`badge ${badgeClass(data?.hindsight_mode || "LOCAL_SANDBOX_FALLBACK")}`}>
+                <Brain size={12} /> {hindsightBadgeText}
+              </span>
+              <span className="badge badge-neutral">
+                <Cpu size={12} /> {data?.groq_configured ? data.groq_model : "Deterministic Fallback"}
+              </span>
+            </div>
+          </div>
         </div>
       </header>
 
-      {/* Collapsible Reliability Test Controls */}
-      {showFaultLab && (
-        <div className="card" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 16px", background: "#faf9f6" }}>
-          <span className="muted">
-            <strong>Reliability & Safety Probes:</strong> Test stale sensor interlocks, Hindsight outage non-fabrication, and LLM mode ({data?.groq_configured ? data.groq_model : "Deterministic Fallback"}).
-          </span>
-          <div className="pill-row">
-            <button className={`btn ${injectStale ? "btn-danger" : ""}`} onClick={() => setInjectStale((v) => !v)}>
-              <AlertTriangle size={12} /> Stale Sensor: {injectStale ? "ON" : "OFF"}
-            </button>
-            <button className={`btn ${simOutage ? "btn-danger" : ""}`} onClick={toggleOutage}>
-              <Database size={12} /> Hindsight Outage: {simOutage ? "ON" : "OFF"}
-            </button>
+      <main className="main-container">
+        {error && (
+          <div
+            className="panel"
+            style={{
+              marginBottom: 16,
+              borderColor: "var(--status-red)",
+              borderLeftWidth: 4,
+              color: "#f4b6b0",
+            }}
+          >
+            <strong>API Error:</strong> {error}
           </div>
-        </div>
-      )}
+        )}
 
-      {error && (
-        <div className="card" style={{ borderColor: "#fecdd3", background: "#fff1f2", color: "#9f1239" }}>
-          <strong>API Error:</strong> {error}
-        </div>
-      )}
+        {/* ==================== VIEW 0: TIMED CINEMATIC INTRO BEFORE OVERVIEW ==================== */}
+        {view === "intro" && !introCompleted && (
+          <section className="cinematic-stage dither-reveal" aria-label="FactoryMind Cinematic Introduction">
+            <div className="dither-overlay" aria-hidden="true" />
 
-      {/* Hero Split: 3D Factory Studio (Left) + Live AI Decision & Reflection Co-Pilot (Right) */}
-      {data && (
-        <section className="hero-split">
-          <div className="card" style={{ padding: 12 }}>
-            <Factory3DScene
-              factoryState={data.factory_state}
-              activeAgentStep={
-                latestRecord
-                  ? `${latestRecord.incident.incident_id}: ${latestRecord.recommendation.recommended_action}`
-                  : undefined
-              }
-            />
-          </div>
+            {data ? (
+              <Factory3DScene
+                factoryState={data.factory_state}
+                height={540}
+                initialPreset="overview"
+                externalPreset={CINEMATIC_BEATS[cinematicIdx].preset}
+                cinematicStage={CINEMATIC_BEATS[cinematicIdx].stage}
+                interactiveControls={false}
+              />
+            ) : (
+              <div style={{ height: 540, display: "grid", placeItems: "center", background: "var(--bg-dark-navy)" }}>
+                <span className="text-muted mono">Initializing manufacturing floor...</span>
+              </div>
+            )}
 
-          <aside className="card copilot-panel">
-            {pendingId && latestRecord && (
-              <div className="approval-box">
-                <div style={{ fontWeight: 700, fontSize: 13, color: "#92400e", display: "flex", alignItems: "center", gap: 6 }}>
-                  <ShieldAlert size={16} /> Operator Approval Required ({pendingId})
-                </div>
-                <div className="muted">
-                  Action Validator paused <strong>{latestRecord.recommendation.recommended_action}</strong> for human confirmation.
-                </div>
-                <div className="pill-row">
-                  <button className="btn btn-accent" disabled={loading} onClick={() => handleApproval(pendingId, true)}>
-                    <CheckCircle2 size={14} /> Approve & Execute
-                  </button>
-                  <button className="btn btn-danger" disabled={loading} onClick={() => handleApproval(pendingId, false)}>
-                    Reject
-                  </button>
+            <div className="cinematic-scrim" aria-hidden="true" />
+
+            <div className="cinematic-top-bar">
+              <span className="badge badge-orange mono">
+                {CINEMATIC_BEATS[cinematicIdx].kicker}
+              </span>
+              <div className="pill-row">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    finishIntro();
+                    setView("console");
+                  }}
+                >
+                  Operations Console <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-cream"
+                  onClick={finishIntro}
+                >
+                  Skip Intro
+                </button>
+              </div>
+            </div>
+
+            {CINEMATIC_BEATS[cinematicIdx].stage === 5 ? (
+              <div className="cinematic-headline-overlay">
+                <div className="dither-overlay" aria-hidden="true" />
+                <span className="section-kicker" style={{ marginBottom: 10 }}>
+                  FactoryMind · Hindsight Memory Engine
+                </span>
+                <h1
+                  className="intro-headline"
+                  style={{ maxWidth: "24ch", textAlign: "center", marginBottom: 12 }}
+                >
+                  Industrial Intelligence That Learns From Consequences.
+                </h1>
+                <p className="text-muted" style={{ fontSize: 13.5 }}>
+                  {CINEMATIC_BEATS[cinematicIdx].subtitle}
+                </p>
+              </div>
+            ) : (
+              <div className="cinematic-caption-dock">
+                <div key={cinematicIdx} className="cinematic-caption-card">
+                  <div className="section-kicker" style={{ marginBottom: 4 }}>
+                    {CINEMATIC_BEATS[cinematicIdx].kicker}
+                  </div>
+                  <h2 style={{ fontSize: 22, color: "var(--text-cream-bright)" }}>
+                    {CINEMATIC_BEATS[cinematicIdx].title}
+                  </h2>
+                  <p style={{ fontSize: 13.5, color: "var(--text-cream)", marginTop: 4 }}>
+                    {CINEMATIC_BEATS[cinematicIdx].subtitle}
+                  </p>
+                  {CINEMATIC_BEATS[cinematicIdx].stage === 4 && (
+                    <div className="cinematic-arch-pills">
+                      <span className="cinematic-arch-node">Executor</span>
+                      <ArrowRight size={13} color="#E66A38" />
+                      <span className="cinematic-arch-node">Reflector</span>
+                      <ArrowRight size={13} color="#E66A38" />
+                      <span className="cinematic-arch-node" style={{ borderColor: "var(--accent-orange)", color: "var(--accent-orange)" }}>
+                        Shared Hindsight Memory
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
-            {!latestRecord ? (
-              <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%", gap: 10 }}>
-                <div className="section-title"><Brain size={14} /> AI Decision & Reflection Loop</div>
-                <p style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>
-                  Click Step 1 (Thermal Drift) above to begin.
-                </p>
-                <p className="muted" style={{ margin: 0 }}>
-                  Watch Executor query all 5 industrial subsystems, recall prior Hindsight experiences, validate safety limits, and let Reflector store cross-functional lessons across the 3 assembly lines.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <span className="section-title" style={{ margin: 0 }}><Cpu size={13} /> Executor · {latestRecord.incident.incident_id}</span>
-                    <span className="badge badge-blue">{latestRecord.recommendation.recommended_action}</span>
-                  </div>
-                  <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "6px 0 8px" }}>
-                    {latestRecord.recommendation.rationale}
-                  </p>
+            <div className="cinematic-progress-track">
+              <div
+                className="cinematic-progress-fill"
+                style={{ width: `${((cinematicIdx + 1) / CINEMATIC_BEATS.length) * 100}%` }}
+              />
+            </div>
+          </section>
+        )}
+
+        {/* ==================== VIEW 1: EXISTING OVERVIEW ==================== */}
+        {view === "intro" && introCompleted && (
+          <div className="intro-stack dither-reveal">
+            <section className="intro-hero-grid">
+              <div className="intro-copy-panel">
+                <div className="dither-overlay" aria-hidden="true" />
+
+                <div style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", gap: 16 }}>
                   <div className="pill-row">
-                    <span className="badge badge-nominal">Safety Validated</span>
-                    <span className="badge badge-neutral">
-                      Recalled {latestRecord.recommendation.recalled_memories.length} memories
-                    </span>
+                    <span className="badge badge-orange">Hindsight Memory Engine</span>
+                    <span className="badge badge-neutral">3 Production Lines · 5 Subsystems</span>
                   </div>
+
+                  <h1 className="intro-headline">
+                    Industrial Intelligence That Learns From Consequences.
+                  </h1>
+
+                  <p className="intro-lead">
+                    Standard factory agents repeat yesterday’s costly tradeoffs. FactoryMind connects live multi-line telemetry with an Executor and Reflector sharing one Hindsight bank—while deterministic safety interlocks override memory whenever thresholds are breached.
+                  </p>
                 </div>
 
-                {latestRecord.recommendation.recalled_memories.length > 0 && (
-                  <div className="subcard-soft">
-                    <div className="section-title" style={{ marginBottom: 6 }}>Hindsight Precedents</div>
-                    {latestRecord.recommendation.recalled_memories.slice(0, 3).map((m) => (
-                      <div key={m.memory_id} style={{ fontSize: 11.5, marginBottom: 6, paddingBottom: 6, borderBottom: "1px solid #ece9e0" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}>
-                          <strong>{m.incident_id || m.memory_id}</strong>
-                          <span className="mono muted">score {m.relevance_score}</span>
+                {/* Sequential 3-Line Camera Tour Controls */}
+                <div style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className="section-kicker">Interactive Plant Tour</span>
+                    <span className="text-muted mono" style={{ fontSize: 11 }}>
+                      {tourAuto ? "Auto-sequencing" : "Manual focus"} · {activeTour.code}
+                    </span>
+                  </div>
+
+                  <div className="tour-steps" role="group" aria-label="Production line tour">
+                    {TOUR_STOPS.map((stop, idx) => (
+                      <button
+                        key={stop.preset}
+                        type="button"
+                        className={`tour-step-btn ${tourIdx === idx ? "tour-step-btn-active" : ""}`}
+                        onClick={() => {
+                          setTourAuto(false);
+                          setTourIdx(idx);
+                        }}
+                      >
+                        <div className="mono" style={{ fontSize: 11, color: tourIdx === idx ? "var(--accent-orange)" : "var(--text-slate)", fontWeight: 600 }}>
+                          {stop.code}
                         </div>
-                        <div className="muted">{m.lesson || m.summary}</div>
-                      </div>
+                        <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 2 }}>{stop.title}</div>
+                      </button>
                     ))}
                   </div>
-                )}
 
-                {latestRecord.reflection && (
-                  <div style={{ padding: "10px 12px", borderRadius: 10, background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                      <strong style={{ fontSize: 12, color: "#065f46", display: "flex", alignItems: "center", gap: 5 }}>
-                        <Brain size={13} /> Reflector Lesson
-                      </strong>
+                  <div className="panel-elevated" style={{ padding: "11px 14px", borderLeft: "3px solid var(--accent-orange)" }}>
+                    <div style={{ fontSize: 13, color: "var(--text-cream-bright)" }}>{activeTour.detail}</div>
+                  </div>
+
+                  <div className="pill-row" style={{ paddingTop: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setView("console")}
+                    >
+                      Launch Operations Console <ArrowRight size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-cream"
+                      onClick={() => setView("console")}
+                    >
+                      Run 4-Incident Progression
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={replayIntro}
+                    >
+                      Replay Intro
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Hero Live 3D Factory Simulation */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {data ? (
+                  <Factory3DScene
+                    factoryState={data.factory_state}
+                    height={490}
+                    externalPreset={activeTour.preset}
+                    activeAgentStep={
+                      latestRecord
+                        ? `${latestRecord.incident.incident_id}: ${latestRecord.recommendation.recommended_action}`
+                        : `${activeTour.code} · ${activeTour.title}`
+                    }
+                  />
+                ) : (
+                  <div className="panel text-muted" style={{ height: 490, display: "grid", placeItems: "center" }}>
+                    Connecting to live 3-line plant simulation...
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Experience -> Retain -> Recall -> Reflect Architecture */}
+            <section>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                <h2 style={{ fontSize: 15 }}>Cognitive Memory Loop · Experience → Retain → Recall → Reflect</h2>
+                <span className="text-muted" style={{ fontSize: 12 }}>
+                  Shared by five industrial subsystems across every incident
+                </span>
+              </div>
+              <div className="loop-strip">
+                {LEARNING_STAGES.map((st) => (
+                  <div
+                    key={st.id}
+                    className="loop-cell"
+                    style={{ borderTop: `3px solid ${st.accent}` }}
+                  >
+                    <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: st.accent }}>
+                      {st.id} · {st.name}
+                    </div>
+                    <p style={{ fontSize: 13, color: "var(--text-cream)", lineHeight: 1.5 }}>{st.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <footer style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
+              <span className="text-muted mono" style={{ fontSize: 12 }}>© 2026 FactoryMind · Hack with Hyderabad 4.0</span>
+              <span className="text-muted" style={{ fontSize: 12 }}>Simulated industrial telemetry, lot records, and delayed outcomes</span>
+            </footer>
+          </div>
+        )}
+
+        {/* ==================== VIEW 2: OPERATIONS CONSOLE ==================== */}
+        {view === "console" && (
+          <div className="console-stack">
+            {/* Command Strip: 4-Step Learning Progression & Controls */}
+            <section className="command-strip">
+              <div className="scenario-bar" role="group" aria-label="Incident Learning Sequence">
+                {SCENARIO_STEPS.map(({ step, label }) => {
+                  const isDone = completedSteps >= step;
+                  const isActive = currentStep === step && !isDone;
+                  return (
+                    <button
+                      key={step}
+                      type="button"
+                      className={`scenario-btn ${isActive ? "scenario-btn-active" : isDone ? "scenario-btn-done" : ""}`}
+                      disabled={loading || !!pendingId}
+                      onClick={() => runStep(step)}
+                    >
+                      <span
+                        className="mono"
+                        style={{
+                          width: 20,
+                          height: 20,
+                          display: "inline-grid",
+                          placeItems: "center",
+                          borderRadius: 2,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          background: isDone
+                            ? "var(--status-green)"
+                            : isActive || step === 4
+                            ? "var(--accent-orange)"
+                            : "var(--bg-elevated)",
+                          color: isDone || isActive || step === 4 ? "var(--bg-dark-navy)" : "var(--text-cream)",
+                        }}
+                      >
+                        {isDone ? <Check size={12} /> : step}
+                      </span>
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pill-row">
+                <button
+                  type="button"
+                  className={`btn ${showFaultLab || injectStale || simOutage ? "btn-active-toggle" : ""}`}
+                  onClick={() => setShowFaultLab((v) => !v)}
+                >
+                  <SlidersHorizontal size={13} /> Reliability Lab
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={loading}
+                  onClick={handleReset}
+                >
+                  <RefreshCw size={13} /> Reset Plant
+                </button>
+              </div>
+            </section>
+
+            {/* Reliability & Fault Injection Controls */}
+            {showFaultLab && (
+              <section
+                className="panel-elevated"
+                style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}
+              >
+                <span style={{ fontSize: 13, color: "var(--text-cream)" }}>
+                  <strong>Safety & Reliability Probes:</strong> Inject stale Line 1 telemetry or simulate a Hindsight outage (returns zero precedents instead of fabricating memory).
+                </span>
+                <div className="pill-row">
+                  <button
+                    type="button"
+                    className={`btn ${injectStale ? "btn-danger" : ""}`}
+                    onClick={() => setInjectStale((v) => !v)}
+                  >
+                    <AlertTriangle size={13} /> Stale Sensor: {injectStale ? "ON" : "OFF"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${simOutage ? "btn-danger" : ""}`}
+                    onClick={toggleOutage}
+                  >
+                    <Database size={13} /> Hindsight Outage: {simOutage ? "ON" : "OFF"}
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* Human Safety Gate Banner (Warm Cream Contrast Surface) */}
+            {pendingId && latestRecord && (
+              <section className="safety-banner" aria-live="polite">
+                <div style={{ flex: "1 1 360px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14, color: "var(--text-navy)" }}>
+                    <ShieldAlert size={17} color="#C94B40" />
+                    <span>Human Safety Gate — Approval Required ({pendingId})</span>
+                  </div>
+                  <p style={{ marginTop: 4, fontSize: 13, color: "#223746" }}>
+                    Executor proposes <strong className="mono">{latestRecord.recommendation.recommended_action}</strong>: {latestRecord.recommendation.rationale}
+                  </p>
+                </div>
+                <div className="pill-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={loading}
+                    onClick={() => handleApproval(pendingId, true)}
+                  >
+                    <CheckCircle2 size={14} /> Approve & Execute
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ color: "#8d261e", borderColor: "#C94B40", background: "rgba(201, 75, 64, 0.12)" }}
+                    disabled={loading}
+                    onClick={() => handleApproval(pendingId, false)}
+                  >
+                    Reject Action
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* Asymmetric Hero Grid: Large Live 3D Factory (Left) + 3-Line Telemetry Stack (Right) */}
+            {data && (
+              <section className="hero-console-grid">
+                <div>
+                  <Factory3DScene
+                    factoryState={data.factory_state}
+                    height={560}
+                    activeAgentStep={
+                      latestRecord
+                        ? `${latestRecord.incident.incident_id}: ${latestRecord.recommendation.recommended_action}`
+                        : "3-LINE NOMINAL OPERATIONS"
+                    }
+                  />
+                </div>
+
+                <div className="line-telemetry-stack">
+                  {lineOrder.map((lid) => {
+                    const line = data.factory_state.lines[lid];
+                    const tel = line.telemetry;
+                    const temp = tel.temperature_c ?? 0;
+                    const tempPct = Math.min(100, Math.max(0, ((temp - 35) / (95 - 35)) * 100));
+                    const strokeColor = tel.stale
+                      ? "#D9A441"
+                      : line.status === "CRITICAL"
+                      ? "#C94B40"
+                      : line.status === "WARNING" || line.status === "DERATED"
+                      ? "#D9A441"
+                      : line.status === "LOAD_BOOSTED" || line.status === "SHUTDOWN"
+                      ? "#E66A38"
+                      : "#64866A";
+
+                    return (
+                      <div key={lid} className={`line-row-card ${lineStatusClass(line.status, tel.stale)}`}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <strong style={{ fontSize: 13.5, fontFamily: "var(--font-display)" }}>{line.name}</strong>
+                          <span className={`badge ${badgeClass(line.status)}`}>{line.status}</span>
+                        </div>
+
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                          <div>
+                            <div
+                              className="mono"
+                              style={{
+                                fontSize: 22,
+                                fontWeight: 700,
+                                color: tel.temperature_c === null ? "#D9A441" : "var(--text-cream-bright)",
+                              }}
+                            >
+                              {tel.temperature_c !== null ? `${tel.temperature_c.toFixed(1)}°C` : "MISSING"}
+                            </div>
+                            <div className="text-muted mono" style={{ fontSize: 11.5 }}>
+                              Vib {tel.vibration_mms !== null ? `${tel.vibration_mms.toFixed(2)} mm/s` : "N/A"} · Lot {tel.active_component_lot}
+                              {tel.stale ? " · STALE" : ""}
+                            </div>
+                          </div>
+                          <Sparkline values={line.temperature_history} color={strokeColor} />
+                        </div>
+
+                        <div className="meter-track" title="Thermal envelope (35°C – 95°C)">
+                          <div className="meter-fill" style={{ width: `${tempPct}%`, backgroundColor: strokeColor }} />
+                        </div>
+
+                        <div className="telemetry-metrics">
+                          <div className="metric-cell">
+                            <span className="metric-label">Output</span>
+                            <span className="metric-value">{line.throughput_uph.toFixed(0)} UPH</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-label">Speed</span>
+                            <span className="metric-value">{tel.speed_pct.toFixed(0)}%</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-label">Load</span>
+                            <span className="metric-value">{tel.load_share_pct.toFixed(1)}%</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-label">Scrap</span>
+                            <span className="metric-value">{line.defect_rate_pct.toFixed(1)}%</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Executor & Reflector Dual Reasoning Panels */}
+            {latestRecord ? (
+              <section className="dual-grid">
+                <article className="panel" style={{ borderTop: "3px solid var(--surface-cream)" }}>
+                  <div className="panel-header">
+                    <div>
+                      <span className="section-kicker">Action & Recall</span>
+                      <h2 className="panel-title" style={{ marginTop: 2 }}>
+                        Executor · {latestRecord.incident.incident_id}
+                      </h2>
+                    </div>
+                    <span className="badge badge-orange mono">{latestRecord.recommendation.recommended_action}</span>
+                  </div>
+
+                  <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--text-cream)", marginBottom: 12 }}>
+                    {latestRecord.recommendation.rationale}
+                  </p>
+
+                  <div className="pill-row" style={{ marginBottom: 12 }}>
+                    <span className={`badge ${latestRecord.recommendation.safety_validation.approved ? "badge-nominal" : "badge-warn"}`}>
+                      {latestRecord.recommendation.safety_validation.approved ? "Safety Validated" : "Awaiting / Interlocked"}
+                    </span>
+                    <span className="badge badge-orange">
+                      Recalled {latestRecord.recommendation.recalled_memories.length} memories
+                    </span>
+                    <span className="badge badge-neutral mono">
+                      Confidence {(latestRecord.recommendation.confidence * 100).toFixed(0)}%
+                    </span>
+                  </div>
+
+                  {latestRecord.recommendation.uncertainty_notes.length > 0 && (
+                    <div
+                      className="panel-elevated"
+                      style={{ borderLeft: "3px solid var(--status-amber)", marginBottom: 12, padding: "10px 12px" }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 600, color: "#f0ca7d", marginBottom: 4 }}>
+                        Uncertainty & Safety Interlocks
+                      </div>
+                      {latestRecord.recommendation.uncertainty_notes.map((u, idx) => (
+                        <div key={idx} className="text-muted" style={{ fontSize: 12.5 }}>• {u}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  {latestRecord.recommendation.recalled_memories.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-cream-bright)" }}>
+                        Hindsight Precedents Recalled
+                      </div>
+                      {latestRecord.recommendation.recalled_memories.map((m) => (
+                        <div key={m.memory_id} className="memory-card-item">
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 3 }}>
+                            <strong className="mono" style={{ fontSize: 11.5, color: "var(--text-cream-bright)" }}>
+                              {m.incident_id || m.memory_id}
+                            </strong>
+                            <span className="mono" style={{ fontSize: 11, color: "var(--accent-orange)" }}>
+                              score {m.relevance_score}
+                            </span>
+                          </div>
+                          <div className="text-muted" style={{ fontSize: 12.5 }}>{m.lesson || m.summary}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </article>
+
+                <article className="panel" style={{ borderTop: "3px solid var(--accent-orange)" }}>
+                  <div className="panel-header">
+                    <div>
+                      <span className="section-kicker">Outcome & Belief Revision</span>
+                      <h2 className="panel-title" style={{ marginTop: 2 }}>Reflector Evaluation</h2>
+                    </div>
+                    {latestRecord.reflection && (
                       <span className={`badge ${badgeClass(latestRecord.reflection.outcome_classification)}`}>
                         {latestRecord.reflection.outcome_classification}
                       </span>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: "#064e3b", lineHeight: 1.45 }}>
-                      {latestRecord.reflection.revised_lesson}
-                    </div>
-                    <div className="muted" style={{ marginTop: 4, fontSize: 11 }}>
-                      Expected vs Actual: {latestRecord.reflection.expected_vs_actual.throughput_uph} · {latestRecord.reflection.expected_vs_actual.scrap_rate_pct}
-                    </div>
+                    )}
                   </div>
-                )}
-              </>
-            )}
-          </aside>
-        </section>
-      )}
 
-      {/* Stateless vs FactorySight Spotlight (Step 4+) */}
-      {latestRecord?.stateless_comparison && (
-        <section className="card" style={{ borderColor: "#a7f3d0" }}>
-          <h2 className="section-title">
-            <GitCompare size={14} /> Proof of Learning: Stateless Baseline vs. Hindsight-Enabled FactorySight ({latestRecord.incident.incident_id})
-          </h2>
-          <div className="grid-2">
-            <div style={{ padding: 12, borderRadius: 10, background: "#fff1f2", border: "1px solid #fecdd3" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: 13 }}>Stateless Baseline (0 Memories)</strong>
-                <span className="badge badge-crit">{latestRecord.stateless_comparison.recommended_action}</span>
-              </div>
-              <p className="muted" style={{ margin: "6px 0 0", color: "#4c0519" }}>
-                {latestRecord.stateless_comparison.rationale}
-              </p>
-            </div>
-            <div style={{ padding: 12, borderRadius: 10, background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: 13 }}>FactorySight ({latestRecord.recommendation.recalled_memories.length} Hindsight Memories)</strong>
-                <span className="badge badge-nominal">{latestRecord.recommendation.recommended_action}</span>
-              </div>
-              <p className="muted" style={{ margin: "6px 0 0", color: "#064e3b" }}>
-                {latestRecord.recommendation.rationale}
-              </p>
-            </div>
-          </div>
-        </section>
-      )}
+                  {!latestRecord.reflection ? (
+                    <p className="text-muted" style={{ fontSize: 13 }}>
+                      Approve and execute the pending recommendation so Reflector can verify immediate and 2-hour delayed outcomes.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div className="pill-row">
+                        <span className="badge badge-orange">
+                          Retained in Hindsight: {String(latestRecord.reflection.retained_in_hindsight)}
+                        </span>
+                      </div>
 
-      {/* 3 Assembly Lines Telemetry Strip with Live Trend Sparklines */}
-      {data && (
-        <section className="grid-3">
-          {lineOrder.map((lid) => {
-            const line = data.factory_state.lines[lid];
-            const tel = line.telemetry;
-            const temp = tel.temperature_c ?? 0;
-            const tempPct = Math.min(100, Math.max(0, ((temp - 35) / (95 - 35)) * 100));
-            const strokeColor =
-              line.status === "CRITICAL"
-                ? "#be123c"
-                : line.status === "WARNING" || line.status === "DERATED"
-                ? "#b45309"
-                : line.status === "LOAD_BOOSTED"
-                ? "#2563eb"
-                : "#0f766e";
+                      <div className="panel-elevated" style={{ padding: "12px 14px" }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: "var(--text-cream-bright)" }}>
+                          Expected vs. Actual
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          {Object.entries(latestRecord.reflection.expected_vs_actual).map(([k, v]) => (
+                            <div
+                              key={k}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                gap: 12,
+                                fontSize: 12.5,
+                                borderBottom: "1px solid rgba(57, 75, 86, 0.5)",
+                                paddingBottom: 4,
+                              }}
+                            >
+                              <span className="text-muted">{k}</span>
+                              <span className="mono" style={{ textAlign: "right", color: "var(--text-cream-bright)" }}>{v}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
 
-            return (
-              <div key={lid} className="card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <strong style={{ fontSize: 13 }}>{line.name}</strong>
-                  <span className={`badge ${badgeClass(line.status)}`}>{line.status}</span>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <div>
-                    <div className="mono" style={{ fontSize: 20, fontWeight: 700 }}>
-                      {tel.temperature_c !== null ? `${tel.temperature_c.toFixed(1)}°C` : "MISSING"}
+                      <div
+                        className="panel-cream"
+                        style={{ padding: "14px 16px", borderLeft: "4px solid var(--accent-orange)" }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: "var(--accent-orange)" }}>
+                          REVISED CONDITIONAL LESSON
+                        </div>
+                        <p style={{ fontSize: 13.5, marginTop: 4, fontWeight: 500, color: "var(--text-navy)" }}>
+                          {latestRecord.reflection.revised_lesson}
+                        </p>
+                        <p style={{ fontSize: 12, marginTop: 6, color: "#465763" }}>
+                          Conditions: {latestRecord.reflection.lesson_applicability_conditions}
+                        </p>
+                      </div>
                     </div>
-                    <div className="muted">
-                      Vib {tel.vibration_mms !== null ? `${tel.vibration_mms.toFixed(2)} mm/s` : "N/A"} · {line.throughput_uph.toFixed(0)} UPH
-                    </div>
-                  </div>
-                  <Sparkline values={line.temperature_history} color={strokeColor} />
-                </div>
-
-                <div className="meter-track" title="Thermal envelope (35°C – 95°C safety ceiling)">
-                  <div className="meter-fill" style={{ width: `${tempPct}%`, backgroundColor: strokeColor }} />
-                </div>
-
-                <div className="metric-row" style={{ marginTop: 8 }}>
-                  <span className="muted">Speed / Load / Scrap</span>
-                  <span className="mono">
-                    {tel.speed_pct.toFixed(0)}% · {tel.load_share_pct.toFixed(1)}% · {line.defect_rate_pct.toFixed(1)}%
-                  </span>
-                </div>
-                <div className="metric-row">
-                  <span className="muted">Component Lot</span>
-                  <span className="mono">{tel.active_component_lot} {tel.stale ? "⚠ STALE" : ""}</span>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {/* Bottom Workspace Tabs */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div className="tabs-bar">
-          <button className={`tab-btn ${activeTab === "subsystems" ? "active" : ""}`} onClick={() => setActiveTab("subsystems")}>
-            5 Mandatory Subsystems {latestRecord ? `(${latestRecord.incident.incident_id})` : ""}
-          </button>
-          <button className={`tab-btn ${activeTab === "memory" ? "active" : ""}`} onClick={() => setActiveTab("memory")}>
-            Hindsight Memory & Timeline ({data?.hindsight_activity.length ?? 0})
-          </button>
-        </div>
-        <span className="muted">All telemetry & outcomes are controlled simulation data</span>
-      </div>
-
-      {activeTab === "subsystems" && (
-        latestRecord ? (
-          <section className="grid-5">
-            <div className="card">
-              <div className="section-title"><Activity size={13} /> 1. Monitoring</div>
-              <span className={`badge ${badgeClass(latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity)}`}>
-                {latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity}
-              </span>
-              <p className="muted">{latestRecord.recommendation.subsystem_bundle.machine_monitoring.trend_direction}</p>
-              {latestRecord.recommendation.subsystem_bundle.machine_monitoring.data_quality_flags.map((f, i) => (
-                <div key={i} style={{ color: "#be123c", fontSize: 11 }}>⚠ {f}</div>
-              ))}
-            </div>
-
-            <div className="card">
-              <div className="section-title"><Wrench size={13} /> 2. Maintenance</div>
-              <span className="badge badge-warn">
-                {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.urgency}
-              </span>
-              <p className="muted">
-                Confidence: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.confidence_status}
-              </p>
-              {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.suspected_faults.map((f, i) => (
-                <div key={i} className="muted">• {f}</div>
-              ))}
-            </div>
-
-            <div className="card">
-              <div className="section-title"><ShieldCheck size={13} /> 3. Quality</div>
-              <div className="metric-row">
-                <span className="muted">Defect / Yield</span>
-                <span className="mono">
-                  {latestRecord.recommendation.subsystem_bundle.quality_control.defect_rate_pct}% /{" "}
-                  {latestRecord.recommendation.subsystem_bundle.quality_control.yield_pct}%
-                </span>
-              </div>
-              <p className="muted">{latestRecord.recommendation.subsystem_bundle.quality_control.before_after_delta}</p>
-            </div>
-
-            <div className="card">
-              <div className="section-title"><Package size={13} /> 4. Inventory</div>
-              <div className="metric-row">
-                <span className="muted">Part</span>
-                <span className="mono">{latestRecord.recommendation.subsystem_bundle.inventory_management.required_part_id}</span>
-              </div>
-              <div className="metric-row">
-                <span className="muted">Stock / Lot</span>
-                <span className="mono">
-                  {latestRecord.recommendation.subsystem_bundle.inventory_management.available_quantity} ·{" "}
-                  {latestRecord.recommendation.subsystem_bundle.inventory_management.batch_lot_id}
-                </span>
-              </div>
-            </div>
-
-            <div className="card">
-              <div className="section-title"><Factory size={13} /> 5. Planning</div>
-              <div className="metric-row">
-                <span className="muted">Output</span>
-                <span className="mono">
-                  {latestRecord.recommendation.subsystem_bundle.production_planning.current_total_throughput_uph} /{" "}
-                  {latestRecord.recommendation.subsystem_bundle.production_planning.target_total_throughput_uph} UPH
-                </span>
-              </div>
-              <p className="muted">
-                Spare: L2 +{latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_2 ?? 0}, L3 +
-                {latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_3 ?? 0} UPH
-              </p>
-            </div>
-          </section>
-        ) : (
-          <div className="card muted">
-            Trigger Incident 1 to inspect timestamped findings from all five mandatory subsystems.
-          </div>
-        )
-      )}
-
-      {activeTab === "memory" && data && (
-        <section className="grid-2">
-          <div className="card" style={{ maxHeight: 320, overflowY: "auto" }}>
-            <h2 className="section-title"><Database size={13} /> Hindsight Operations (RETAIN / RECALL / REFLECT)</h2>
-            {data.hindsight_activity.length === 0 ? (
-              <p className="muted">No Hindsight operations logged yet.</p>
+                  )}
+                </article>
+              </section>
             ) : (
-              [...data.hindsight_activity].reverse().map((entry, idx) => (
-                <div key={idx} className="metric-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
-                  <div style={{ display: "flex", width: "100%", justifyContent: "space-between" }}>
-                    <span className={`badge ${entry.operation === "ERROR" ? "badge-crit" : "badge-blue"}`}>
-                      {entry.operation} · {entry.mode}
-                    </span>
-                    <span className="mono muted">{entry.incident_id || "BANK"}</span>
-                  </div>
-                  <div className="muted">{entry.summary}</div>
-                </div>
-              ))
+              <section className="panel-elevated">
+                <span className="text-muted" style={{ fontSize: 13 }}>
+                  Select <strong style={{ color: "var(--text-cream-bright)" }}>1 · Thermal Drift</strong> above to run the first incident across all five industrial subsystems, Executor, and Reflector.
+                </span>
+              </section>
             )}
-          </div>
 
-          <div className="card" style={{ maxHeight: 320, overflowY: "auto" }}>
-            <h2 className="section-title"><Layers size={13} /> Incident Learning Timeline</h2>
-            {data.incidents.length === 0 ? (
-              <p className="muted">No incidents triggered yet.</p>
-            ) : (
-              [...data.incidents].reverse().map((rec) => (
-                <div key={rec.incident.incident_id} className="metric-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
-                  <div style={{ display: "flex", width: "100%", justifyContent: "space-between" }}>
-                    <strong style={{ fontSize: 12 }}>{rec.incident.incident_id} — {rec.incident.title}</strong>
-                    <span className={`badge ${badgeClass(rec.reflection?.outcome_classification || "NOMINAL")}`}>
-                      {rec.recommendation.recommended_action}
-                    </span>
+            {/* Animated Stateless vs. Hindsight Comparison */}
+            {latestRecord?.stateless_comparison && (
+              <section className="panel">
+                <div className="panel-header">
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <GitCompare size={16} color="#E66A38" />
+                    <h2 className="panel-title">
+                      Proof of Learning: Stateless vs. Hindsight ({latestRecord.incident.incident_id})
+                    </h2>
                   </div>
-                  <div className="muted">{rec.outcome ? rec.outcome.delayed_summary : "Awaiting operator approval..."}</div>
+
+                  <div className="nav-tabs" role="group" aria-label="Comparison View Mode">
+                    {(["split", "stateless", "hindsight"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`nav-tab ${compareFocus === mode ? "nav-tab-active" : ""}`}
+                        onClick={() => setCompareFocus(mode)}
+                      >
+                        {mode === "split" ? "Split View" : mode === "stateless" ? "Stateless Only" : "Hindsight Only"}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              ))
+
+                <div
+                  key={compareFocus}
+                  className={`compare-grid ${compareFocus !== "split" ? "compare-grid-single" : ""}`}
+                >
+                  {compareFocus !== "hindsight" && (
+                    <div className="compare-panel compare-stateless">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <h3 style={{ fontSize: 14 }}>Stateless Baseline (0 Memories)</h3>
+                        <span className="badge badge-crit mono">
+                          {latestRecord.stateless_comparison.recommended_action}
+                        </span>
+                      </div>
+                      <p style={{ fontSize: 13, lineHeight: 1.55, color: "var(--text-cream)" }}>
+                        {latestRecord.stateless_comparison.rationale}
+                      </p>
+                    </div>
+                  )}
+
+                  {compareFocus !== "stateless" && (
+                    <div className="compare-panel compare-hindsight">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <h3 style={{ fontSize: 14 }}>
+                          FactoryMind ({latestRecord.recommendation.recalled_memories.length} Hindsight Memories)
+                        </h3>
+                        <span className="badge badge-nominal mono" style={{ background: "#172A38", color: "#EAE6DC", borderColor: "#172A38" }}>
+                          {latestRecord.recommendation.recommended_action}
+                        </span>
+                      </div>
+                      <p style={{ fontSize: 13, lineHeight: 1.55, color: "#172A38" }}>
+                        {latestRecord.recommendation.rationale}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </section>
             )}
+
+            {/* Five Mandatory Subsystems & Hindsight Memory Bank Tabs */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <div className="nav-tabs" role="tablist" aria-label="Operations Details">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "subsystems"}
+                  className={`nav-tab ${activeTab === "subsystems" ? "nav-tab-active" : ""}`}
+                  onClick={() => setActiveTab("subsystems")}
+                >
+                  Five Mandatory Subsystems {latestRecord ? `(${latestRecord.incident.incident_id})` : ""}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "memory"}
+                  className={`nav-tab ${activeTab === "memory" ? "nav-tab-active" : ""}`}
+                  onClick={() => setActiveTab("memory")}
+                >
+                  Hindsight Memory & Timeline ({data?.hindsight_activity.length ?? 0})
+                </button>
+              </div>
+              <span className="text-muted" style={{ fontSize: 12 }}>
+                All telemetry, component lots, and delayed outcomes are simulated
+              </span>
+            </div>
+
+            {activeTab === "subsystems" && (
+              latestRecord ? (
+                <section className="subsystems-grid">
+                  <div className="subsystem-cell">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="subsystem-index">01 · MONITORING</span>
+                      <Activity size={14} color="#64866A" />
+                    </div>
+                    <h3 style={{ fontSize: 14 }}>Machine Monitoring</h3>
+                    <div>
+                      <span className={`badge ${badgeClass(latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity)}`}>
+                        {latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity}
+                      </span>
+                    </div>
+                    <p className="text-muted" style={{ fontSize: 12.5 }}>
+                      {latestRecord.recommendation.subsystem_bundle.machine_monitoring.trend_direction}
+                    </p>
+                    {latestRecord.recommendation.subsystem_bundle.machine_monitoring.anomalies_detected.map((a, i) => (
+                      <div key={i} style={{ fontSize: 12, color: "var(--text-cream)" }}>• {a}</div>
+                    ))}
+                    {latestRecord.recommendation.subsystem_bundle.machine_monitoring.data_quality_flags.map((f, i) => (
+                      <div key={i} style={{ color: "#f0ca7d", fontSize: 12 }}>⚠ {f}</div>
+                    ))}
+                  </div>
+
+                  <div className="subsystem-cell">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="subsystem-index">02 · MAINTENANCE</span>
+                      <Wrench size={14} color="#D9A441" />
+                    </div>
+                    <h3 style={{ fontSize: 14 }}>Predictive Maintenance</h3>
+                    <div>
+                      <span className="badge badge-warn">
+                        Urgency: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.urgency}
+                      </span>
+                    </div>
+                    <p className="text-muted" style={{ fontSize: 12.5 }}>
+                      Confidence: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.confidence_status}
+                    </p>
+                    {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.suspected_faults.map((f, i) => (
+                      <div key={i} style={{ fontSize: 12, color: "var(--text-cream)" }}>• {f}</div>
+                    ))}
+                  </div>
+
+                  <div className="subsystem-cell">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="subsystem-index">03 · QUALITY</span>
+                      <ShieldCheck size={14} color="#64866A" />
+                    </div>
+                    <h3 style={{ fontSize: 14 }}>Quality Control</h3>
+                    <div className="mono" style={{ fontSize: 13, fontWeight: 600 }}>
+                      Defect {latestRecord.recommendation.subsystem_bundle.quality_control.defect_rate_pct}% · Yield{" "}
+                      {latestRecord.recommendation.subsystem_bundle.quality_control.yield_pct}%
+                    </div>
+                    {latestRecord.recommendation.subsystem_bundle.quality_control.before_after_delta && (
+                      <p className="text-muted" style={{ fontSize: 12.5 }}>
+                        {latestRecord.recommendation.subsystem_bundle.quality_control.before_after_delta}
+                      </p>
+                    )}
+                    {latestRecord.recommendation.subsystem_bundle.quality_control.delayed_quality_effects.map((d, i) => (
+                      <div key={i} style={{ color: "#f0ca7d", fontSize: 12 }}>• {d}</div>
+                    ))}
+                  </div>
+
+                  <div className="subsystem-cell">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="subsystem-index">04 · INVENTORY</span>
+                      <Package size={14} color="#E66A38" />
+                    </div>
+                    <h3 style={{ fontSize: 14 }}>Inventory Management</h3>
+                    <div className="mono" style={{ fontSize: 12.5, color: "var(--text-cream-bright)" }}>
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.required_part_id}
+                    </div>
+                    <div className="mono text-muted" style={{ fontSize: 12 }}>
+                      Stock {latestRecord.recommendation.subsystem_bundle.inventory_management.available_quantity} ·{" "}
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.batch_lot_id}
+                    </div>
+                    <p className="text-muted" style={{ fontSize: 12.5 }}>
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.supplier_name}
+                    </p>
+                  </div>
+
+                  <div className="subsystem-cell">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="subsystem-index">05 · PLANNING</span>
+                      <Factory size={14} color="#EAE6DC" />
+                    </div>
+                    <h3 style={{ fontSize: 14 }}>Production Planning</h3>
+                    <div className="mono" style={{ fontSize: 13, fontWeight: 600 }}>
+                      {latestRecord.recommendation.subsystem_bundle.production_planning.current_total_throughput_uph} /{" "}
+                      {latestRecord.recommendation.subsystem_bundle.production_planning.target_total_throughput_uph} UPH
+                    </div>
+                    <p className="text-muted" style={{ fontSize: 12.5 }}>
+                      Spare capacity: L2 +{latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_2 ?? 0}, L3 +
+                      {latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_3 ?? 0} UPH
+                    </p>
+                  </div>
+                </section>
+              ) : (
+                <div className="panel text-muted">
+                  Trigger Incident 1 to inspect timestamped findings from all five mandatory subsystems.
+                </div>
+              )
+            )}
+
+            {activeTab === "memory" && data && (
+              <section className="dual-grid">
+                <div className="panel">
+                  <div className="panel-header">
+                    <h2 className="panel-title">Hindsight Memory Bank (RETAIN / RECALL / REFLECT)</h2>
+                    <Database size={15} color="#E66A38" />
+                  </div>
+                  {data.hindsight_activity.length === 0 ? (
+                    <p className="text-muted">No Hindsight operations logged yet.</p>
+                  ) : (
+                    <div className="timeline-list">
+                      {[...data.hindsight_activity].reverse().map((entry, idx) => (
+                        <div
+                          key={idx}
+                          className="timeline-item"
+                          style={{
+                            borderLeft: entry.operation === "REFLECT" ? "3px solid var(--accent-orange)" : undefined,
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <span
+                              className={`badge ${
+                                entry.operation === "ERROR"
+                                  ? "badge-crit"
+                                  : entry.operation === "REFLECT"
+                                  ? "badge-orange"
+                                  : "badge-neutral"
+                              }`}
+                            >
+                              {entry.operation} · {entry.mode}
+                            </span>
+                            <span className="mono text-muted" style={{ fontSize: 11 }}>{entry.incident_id || "BANK"}</span>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: "var(--text-cream)" }}>{entry.summary}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="panel">
+                  <div className="panel-header">
+                    <h2 className="panel-title">Incident Activity & Learning Timeline</h2>
+                    <Layers size={15} color="#EAE6DC" />
+                  </div>
+                  {data.incidents.length === 0 ? (
+                    <p className="text-muted">No incidents triggered yet.</p>
+                  ) : (
+                    <div className="timeline-list">
+                      {[...data.incidents].reverse().map((rec) => (
+                        <div key={rec.incident.incident_id} className="timeline-item">
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <strong style={{ fontSize: 13 }}>{rec.incident.incident_id} — {rec.incident.title}</strong>
+                            <span className={`badge ${badgeClass(rec.reflection?.outcome_classification || "NOMINAL")}`}>
+                              {rec.recommendation.recommended_action}
+                            </span>
+                          </div>
+                          <div className="text-muted" style={{ fontSize: 12.5 }}>
+                            {rec.outcome ? rec.outcome.delayed_summary : "Awaiting operator approval..."}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            <footer style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, paddingTop: 6, borderTop: "1px solid var(--border-subtle)" }}>
+              <span className="text-muted mono" style={{ fontSize: 12 }}>© 2026 FactoryMind · Hack with Hyderabad 4.0</span>
+              <span className="text-muted" style={{ fontSize: 12 }}>Deterministic safety interlocks precede Hindsight memory</span>
+            </footer>
           </div>
-        </section>
-      )}
+        )}
+      </main>
     </div>
   );
 }
