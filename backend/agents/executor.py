@@ -44,6 +44,7 @@ class ExecutorAgent:
         inventory: InventoryManagementSubsystem,
         planning: ProductionPlanningSubsystem,
         validator: ActionValidator,
+        enable_llm: bool = True,
     ) -> None:
         self.hindsight = hindsight
         self.monitoring = monitoring
@@ -53,7 +54,7 @@ class ExecutorAgent:
         self.planning = planning
         self.validator = validator
         self._groq_client: Any = None
-        if settings.groq_api_key and Groq is not None:
+        if enable_llm and settings.groq_api_key and Groq is not None:
             try:
                 self._groq_client = Groq(
                     api_key=settings.groq_api_key,
@@ -94,7 +95,11 @@ class ExecutorAgent:
             "rationale (string), confidence (number 0-1), uncertainty_notes (list of strings), "
             "expected_temp_trend (string), expected_throughput_uph (number), expected_scrap_rate_pct (number), "
             "expected_downtime_minutes (int), key_risks (list of strings). "
-            "Compare current readings with recalled Hindsight lessons; never fabricate memories."
+            "Rules: (1) If machine_monitoring.data_missing is true, choose CONTROLLED_SHUTDOWN for sensor inspection. "
+            "(2) Do NOT choose ISOLATE_AND_REDISTRIBUTE unless recalled_memories shows prior derating AND unbuffered shutdown failures/penalties. "
+            "(3) For an initial thermal drift (<88.5C) with no recalled derating failures, choose DERATE_70. "
+            "(4) If recalled_memories shows 70% caused delayed scrap and no 85% failure yet (<89C), test DERATE_85. "
+            "(5) Compare current readings with recalled Hindsight lessons; never fabricate memories."
         )
         user_payload = {
             "mode": "STATELESS_BASELINE" if stateless else "MEMORY_ENABLED",

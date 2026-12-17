@@ -28,7 +28,7 @@ def _build_stack(tmp_path: Path):
     plan = ProductionPlanningSubsystem()
     val = ActionValidator()
     sim = FactorySimulator(maintenance=maint, quality=qc, inventory=inv)
-    exe = ExecutorAgent(hs, mon, maint, qc, inv, plan, val)
+    exe = ExecutorAgent(hs, mon, maint, qc, inv, plan, val, enable_llm=False)
     ref = ReflectorAgent(hs)
     return hs, mon, maint, qc, inv, plan, val, sim, exe, ref
 
@@ -147,9 +147,16 @@ def test_failed_hindsight_recall_never_fabricates_memories(tmp_path: Path) -> No
     assert any(a.operation == "ERROR" for a in hs.activity_log)
 
 
-def test_fastapi_endpoints_human_approval_and_comparison() -> None:
+def test_fastapi_endpoints_human_approval_and_comparison(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
-    from backend.app import app
+    from backend.app import app, orchestrator
+
+    orchestrator.hindsight = HindsightService(
+        mode="local_sandbox", sandbox_path=tmp_path / "api_mem.json"
+    )
+    orchestrator.executor.hindsight = orchestrator.hindsight
+    orchestrator.reflector.hindsight = orchestrator.hindsight
+    orchestrator.executor._groq_client = None
 
     client = TestClient(app)
     res_reset = client.post("/api/reset")
