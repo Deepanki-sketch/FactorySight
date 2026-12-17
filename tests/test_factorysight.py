@@ -592,5 +592,94 @@ def test_p1_fastapi_lifespan_closes_hindsight_without_warnings(tmp_path: Path) -
     assert closed_calls == [True]
 
 
+def test_p2_stateless_counterfactual_outcome_and_isolation(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from backend.app import app, orchestrator
+    from backend.schemas import ActionType
+
+    hs = HindsightService(mode="local_sandbox", sandbox_path=tmp_path / "p2_cf_mem.json")
+    orchestrator.hindsight = hs
+    orchestrator.executor.hindsight = hs
+    orchestrator.reflector.hindsight = hs
+    orchestrator.executor._groq_client = None
+    orchestrator.reflector._groq_client = None
+
+    with TestClient(app) as client:
+        client.post("/api/memory/reset")
+        for step in (1, 2, 3):
+            assert client.post(f"/api/scenario/step/{step}?auto_approve=true").status_code == 200
+
+        r4 = client.post("/api/scenario/step/4?auto_approve=true")
+        assert r4.status_code == 200
+        payload = r4.json()
+        rec = payload["record"]
+
+        assert rec["outcome"] is not None
+        assert rec["stateless_comparison"] is not None
+        assert rec["stateless_outcome"] is not None
+        for key in (
+            "post_line1_temp_c",
+            "post_line1_vibration_mms",
+            "post_total_throughput_uph",
+            "post_scrap_rate_pct",
+            "downtime_minutes",
+        ):
+            assert key in rec["stateless_outcome"]
+            assert key in rec["outcome"]
+
+        # Verify simulate_counterfactual leaves live simulator & stock untouched
+        from backend.schemas import IncidentInput
+        stock_before = orchestrator.inventory.stock["BRG-PRO-442"]["quantity"]
+        temp_before = orchestrator.simulator.lines["LINE_1"].telemetry.temperature_c
+        snap_now = orchestrator.simulator.snapshot()
+        sim_out = orchestrator.simulator.simulate_counterfactual(
+            snap_now,
+            IncidentInput(**rec["incident"]),
+            ActionType.ISOLATE_AND_REDISTRIBUTE,
+            {"LINE_2": 100, "LINE_3": 90},
+        )
+        assert sim_out.action_applied == ActionType.ISOLATE_AND_REDISTRIBUTE
+        assert orchestrator.inventory.stock["BRG-PRO-442"]["quantity"] == stock_before
+        assert orchestrator.simulator.lines["LINE_1"].telemetry.temperature_c == temp_before
+
+
+def test_p2_line_names_and_subsystem_evidence_consistent(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from backend.app import app, orchestrator
+
+    hs = HindsightService(mode="local_sandbox", sandbox_path=tmp_path / "p2_lines_mem.json")
+    orchestrator.hindsight = hs
+    orchestrator.executor.hindsight = hs
+    orchestrator.reflector.hindsight = hs
+    orchestrator.executor._groq_client = None
+    orchestrator.reflector._groq_client = None
+
+    with TestClient(app) as client:
+        client.post("/api/memory/reset")
+        r1 = client.post("/api/scenario/step/1")
+        assert r1.status_code == 200
+        body = r1.json()
+        lines = body["state"]["factory_state"]["lines"]
+
+        assert "Main Assembly (Spindle)" in lines["LINE_1"]["name"]
+        assert "Backup Line A (Drive)" in lines["LINE_2"]["name"]
+        assert "Backup Line B (Packaging)" in lines["LINE_3"]["name"]
+
+        bundle = body["record"]["recommendation"]["subsystem_bundle"]
+        assert "evidence_status" in bundle["machine_monitoring"]
+        assert "thresholds_crossed_or_approached" in bundle["machine_monitoring"]
+        assert "supporting_evidence" in bundle["predictive_maintenance"]
+        assert "recommended_inspection" in bundle["predictive_maintenance"]
+        assert "rework_rate_pct" in bundle["quality_control"]
+        assert "scrap_units_last_hour" in bundle["quality_control"]
+        assert "affected_batch_ids" in bundle["quality_control"]
+        assert "lead_time_hours" in bundle["inventory_management"]
+        assert "batch_reliability_notes" in bundle["inventory_management"]
+        assert "action_tradeoffs" in bundle["production_planning"]
+        assert "estimated_recovery_minutes" in bundle["production_planning"]
+        assert "safety_precedence_note" in bundle["production_planning"]
+
+
+
 
 

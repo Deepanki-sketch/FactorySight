@@ -1,64 +1,128 @@
-# FactorySight — Consequence-Aware Industrial Decision Intelligence
+# FactoryMind (FactorySight) — Industrial Decision Intelligence with Hindsight Memory
 
-> **Hack with Hyderabad 4.0 | Devnovate × Hindsight**  
-> **Repository:** `https://github.com/kafikhan-altt/FactorySight.git`
+Built for **Hack with Hyderabad 4.0 (Devnovate × Hindsight)**: an operational manufacturing intelligence platform where an **Executor** agent and a **Reflector** agent learn from plant incident consequences across five industrial subsystems using **Hindsight** persistent memory (`retain`, `recall`, `reflect`).
 
-FactorySight is an interactive 3D industrial decision-intelligence prototype built on the **FactoryMind** architecture: **Executor + Reflector + one shared Hindsight Memory Bank**, coordinating **five mandatory industrial subsystems** across **three simulated assembly lines**.
-
-## Core Question & Learning Loop
-
-> **Decision → Actual Cross-Functional Consequence → Reflection → Persistent Memory → Better-Informed Future Decision**
-
-Rather than retraining LLM weights, FactorySight demonstrates **memory-based, outcome-driven operational learning**:
-1. **Incident 1 (70% Speed Derate):** Line 1 cools down, but Quality Control detects a delayed `+3.3%` scrap spike after 2 hours. Reflector retains the mixed outcome.
-2. **Incident 2 (85% Speed Derate):** Executor recalls Incident 1's quality penalty and tests 85% speed. Temperature rebounds toward the safety threshold under rising vibration. Reflector records a conditional lesson.
-3. **Incident 3 (Controlled Shutdown — Human Approval Gate):** Line 1 escalates near safety limits. Executor recalls Incidents 1 & 2 and recommends Controlled Shutdown. Line 1 stops safely and replaces bearing lot `LOT-HYD-2026-B4`, but unbuffered stoppage drops total output to `240/360 UPH`. Reflector retains the cross-line capacity lesson.
-4. **Incident 4 (Stateless Baseline vs. FactorySight):** On a comparable escalation:
-   * **Stateless Baseline (no Hindsight):** Repeats a naive `DERATE_70`.
-   * **FactorySight (Hindsight-enabled):** Recalls Incidents 1–3 and executes **`ISOLATE_AND_REDISTRIBUTE`**, isolating Line 1 while dynamically balancing load 50/50 across Lines 2 & 3 (`330/360 UPH`, `0.40%` scrap).
+Repository: `https://github.com/Deepanki-sketch/FactorySight.git`
 
 ---
 
-## Architecture
+## Core Architecture
 
-### Runtime AI Agents
-* **Executor (`backend/agents/executor.py`):** Queries Hindsight (`recall`), orchestrates all 5 subsystems, synthesizes recommendations (Groq `openai/gpt-oss-120b` / `qwen/qwen3-32b` with strict JSON validation + deterministic fallback), and passes actions through `ActionValidator`.
-* **Reflector (`backend/agents/reflector.py`):** Compares expected vs. actual outcomes across all 5 domains, separates confirmed facts from hypotheses, identifies delayed side effects, and stores structured lessons via Hindsight (`retain` & `reflect`).
-
-### Five Mandatory Industrial Subsystems (`backend/subsystems/`)
-1. **Machine Monitoring** (`machine_monitoring.py`) — multi-line telemetry, trend detection, sensor-health & stale/missing data flags.
-2. **Predictive Maintenance** (`predictive_maintenance.py`) — fault hypotheses, bearing wear & service logs, confirmed diagnoses.
-3. **Quality Control** (`quality_control.py`) — defect/scrap/rework/yield metrics, before/after comparison, delayed quality effects.
-4. **Inventory Management** (`inventory_management.py`) — spare parts, supplier/lot provenance, substitute selection, consumption tracking.
-5. **Production Planning** (`production_planning.py`) — multi-line throughput, spare capacity on Lines 2 & 3, downtime & order trade-offs.
-
-### Safety & Reliability (`backend/safety_validator.py`)
-* Hard thermal/vibration interlocks, stale-sensor checks, and per-line redistribution caps (`<= 62%` load share) are enforced **outside** both the LLM and Hindsight memory.
-* High-impact actions (`CONTROLLED_SHUTDOWN`, `ISOLATE_AND_REDISTRIBUTE`) require explicit **operator approval**.
-* Simulated Hindsight outages return zero memories and log an `ERROR` event rather than fabricating evidence.
-
----
-
-## Quick Start
-
-### 1. Configure Environment
-Copy `.env.example` to `.env` and add your keys:
-```powershell
-Copy-Item .env.example .env
 ```
-* **Hindsight Cloud:** Add `HINDSIGHT_API_KEY` (promo code `MEMHACK1218` for \$50 credits at `https://ui.hindsight.vectorize.io`). When `HINDSIGHT_API_KEY` is omitted and `HINDSIGHT_MODE=auto`, the app runs transparently in `LOCAL_SANDBOX_FALLBACK` mode for offline demos.
-* **Groq LLM (optional):** Add `GROQ_API_KEY` to enable live LLM reasoning (`openai/gpt-oss-120b`); if omitted or unreachable, Executor falls back safely to the validated deterministic engine.
+Live / Simulated Plant (Line 1 Main Assembly Spindle · Line 2 Backup Line A Drive · Line 3 Backup Line B Packaging)
+   │
+   ▼
+5 Deterministic Industrial Subsystems
+  1. Machine Monitoring       — thermal, vibration, pressure, load, stale-sensor detection
+  2. Predictive Maintenance   — fault diagnosis, inspection guidance, repair history
+  3. Quality Control          — defect rate, scrap units/hr, rework rate, affected batch IDs
+  4. Inventory Management     — spare part stock, lot reliability notes, supplier lead time
+  5. Production Planning      — plant throughput, backup line capacity, action trade-offs
+   │
+   ▼
+Executor Agent ◄── recalls & reflects from ──► Shared Hindsight Memory Bank
+   │                                                    ▲
+   ▼                                                    │
+Hard Safety Validator & Human-in-the-Loop Gate          │ (Retain lessons +
+   │ (blocks high-impact actions without approval,      │  cross-domain
+   │  blocks derating on stale telemetry, falls back    │  consequences)
+   │  to SAFE_HOLD on rejection)                        │
+   ▼                                                    │
+Plant Execution & Delayed Consequence Observation ────► Reflector Agent
+```
 
-### 2. Install & Run Backend + 3D Frontend (Single Command)
-```powershell
+### Aligned Production Lines
+- **`LINE_1` — Line 1 — Main Assembly (Spindle):** Primary assembly station with bearing telemetry (`BRG-PRO-442`) and thermal/vibration monitoring.
+- **`LINE_2` — Line 2 — Backup Line A (Drive):** Parallel drive station with surge buffer capacity.
+- **`LINE_3` — Line 3 — Backup Line B (Packaging):** Downstream packaging and inspection station tracking delayed quality & scrap effects.
+
+---
+
+## Key Features & Safety Design
+
+- **Persistent Hindsight Memory (`retain` / `recall` / `reflect`):**
+  - Connects to Hindsight Cloud via `hindsight-client` on a dedicated background event loop cleanly managed by FastAPI `lifespan` shutdown hooks (falling back to `local_sandbox` only if Cloud credentials are absent or outage simulation is active).
+  - **Reset Shift** (`POST /api/reset`) resets factory telemetry, shift state, and spare parts stock while **preserving** Hindsight memories.
+  - **Wipe Memory Bank** (`POST /api/memory/reset`) is an explicit, separate action for clearing memories.
+- **Safety Interlocks & Human Governance:**
+  - `ActionValidator` marks high-impact actions (`CONTROLLED_SHUTDOWN`, `ISOLATE_AND_REDISTRIBUTE`) as `approved=False, requires_human_approval=True` until an operator approves them (`POST /api/incidents/{incident_id}/approve`).
+  - Operator rejection transitions the plant to an explicit **`SAFE_HOLD`** state with reduced speed/load rather than leaving machinery in an unmitigated critical state.
+  - Triggering a new scenario while an incident awaits approval returns **HTTP 409 Conflict**.
+  - **Stale Sensor mode** blocks `DERATE_70` / `DERATE_85` so missing/corrupt telemetry forces a conservative stop/hold.
+  - **Zero Inventory handling** accurately checks spare parts (`BRG-PRO-442` / `BRG-HYD-440` consistency) before permitting bearing replacement; when stock hits `0`, repairs are deferred cleanly without fabricating stock consumption.
+- **Stateless vs. Hindsight Counterfactual Comparison:**
+  - Both Stateless AI (no memory) and FactorySight (with recalled Hindsight memories and `reflect_synthesis`) evaluate the **identical pre-incident `FactoryStateSnapshot`**.
+  - After operator approval/outcome on Incident 4+, the backend runs `simulator.simulate_counterfactual(...)` in an isolated throwaway simulator to compare **Observed Plant Outcome** vs. **Counterfactual Simulation** across temperature, vibration, throughput, scrap rate, and downtime without mutating live plant state.
+
+---
+
+## Setup & Installation
+
+### Prerequisites
+- Python 3.11+ (tested on Python 3.15)
+- Node.js 18+ and npm
+
+### 1. Clone & Configure Environment
+```bash
+git clone https://github.com/Deepanki-sketch/FactorySight.git
+cd FactorySight
+```
+
+Create a `.env` file in the project root (never commit `.env` or API secrets):
+```env
+GROQ_API_KEY=your_groq_api_key_here
+GROQ_MODEL=openai/gpt-oss-120b
+HINDSIGHT_API_KEY=your_hindsight_cloud_api_key_here
+HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io
+HINDSIGHT_BANK_ID=factorysight-hyderabad-bank
+HINDSIGHT_PROVIDER=cloud
+```
+
+### 2. Backend Setup
+```bash
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pytest -v tests/test_factorysight.py
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+### 3. Frontend Setup
+```bash
+cd frontend
+npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser (`npm run dev` starts both FastAPI on `:8000` and Vite on `:5173`).
+By default, Vite proxies `/api/*` to `http://127.0.0.1:8000` (override with `$env:VITE_API_TARGET="http://127.0.0.1:8001"` if running the backend on another port).
 
 ---
 
-## Why Hindsight?
-SQL stores structured telemetry and simulation state, while **Hindsight** serves as the persistent cognitive memory layer (`retain`, `recall`, `reflect`) connecting **decision + context + rationale + immediate/delayed cross-functional outcomes + conditional lessons** across incidents.
+## Running Automated Verification
+
+```bash
+# Backend unit & integration tests (from repo root)
+.\.venv\Scripts\python.exe -m pytest -v tests/test_factorysight.py
+
+# Frontend TypeScript check
+.\frontend\node_modules\.bin\tsc.cmd -p .\frontend\tsconfig.json --noEmit
+```
+
+---
+
+## Demo Walkthrough
+
+1. Open the browser at `http://127.0.0.1:5173`. Watch or skip the 6-stage Three.js cinematic intro covering **Line 1 (Spindle)**, **Line 2 (Drive)**, **Line 3 (Packaging)**, and the connected **Executor / Reflector / Hindsight** loop.
+2. In **Operations Console**, run the 4-step scenario progression:
+   - **1 · 1st Fault (New):** First bearing & overheating incident.
+   - **2 · Delay / Lot Defect:** Delayed scrap consequences reveal lot `LOT-2026-04B` issue.
+   - **3 · Derating Fails:** `DERATE_85` proves insufficient under recurring thermal load; Reflector revises the lesson.
+   - **4 · Similar Fault + Compare:** Executor recalls prior failures and Reflector synthesis; approve the high-impact action in the **Human Safety Gate** and inspect **Proof of Learning: Stateless vs. Hindsight** alongside **Observed vs. Counterfactual Delta**.
+3. Test **Repeat Fault** (sequential `Incident-5`, `Incident-6`, ...), operator **Reject -> SAFE_HOLD**, **Stale Sensor**, **Hindsight Outage**, and stock depletion down to `0`.
+
+---
+
+## Deterministic Fallback & Known Limitations
+
+- **Groq Rate-Limit / Offline Fallback:** If `GROQ_API_KEY` is unset or Groq returns a rate-limit error (for example free-tier daily token limits on `openai/gpt-oss-120b`), the Executor and Reflector drop cleanly to rule-based deterministic engines (`deterministic-engine` / `deterministic-evaluator`). The UI explicitly surfaces active fallback badges (`Deterministic Fallback`) rather than mislabeling outputs as Groq reasoning.
+- **Simulation Fidelity:** Machine telemetry, delayed defect propagation, and counterfactual outcomes are computed by an industrial physics/operations simulator (`backend/simulator.py`) rather than physical PLC/OPC-UA hardware.
+- **Hindsight Cloud Latency & Persistence:** Cloud `retain` and `recall` depend on external network reachability to Hindsight Cloud; toggling **Hindsight Outage** simulates Cloud unavailability and surfaces the degraded state directly in Executor uncertainty notes and recommendation confidence.

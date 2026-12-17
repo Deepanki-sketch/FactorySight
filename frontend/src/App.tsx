@@ -159,19 +159,19 @@ const TOUR_STOPS: {
   {
     preset: "line1",
     code: "L1",
-    title: "Line 1 — Main",
+    title: "Line 1 — Main Assembly (Spindle)",
     detail: "Primary assembly line monitored for overheating and mechanical vibration.",
   },
   {
     preset: "line2",
     code: "L2",
-    title: "Line 2 — Backup A",
+    title: "Line 2 — Backup Line A (Drive)",
     detail: "Parallel drive line ready to absorb extra work safely when Line 1 stops.",
   },
   {
     preset: "line3",
     code: "L3",
-    title: "Line 3 — Backup B",
+    title: "Line 3 — Backup Line B (Packaging)",
     detail: "Packaging & quality inspection line checking delayed defect effects.",
   },
 ];
@@ -223,24 +223,24 @@ const CINEMATIC_BEATS: {
     stage: 1,
     preset: "line1",
     durationMs: 1200,
-    kicker: "02 / 06 · Line 1 — Main",
-    title: "Line 1 — Main Assembly",
+    kicker: "02 / 06 · Line 1 — Spindle",
+    title: "Line 1 — Main Assembly (Spindle)",
     subtitle: "Primary production line under live thermal & vibration monitoring.",
   },
   {
     stage: 2,
     preset: "line2",
     durationMs: 1200,
-    kicker: "03 / 06 · Line 2 — Backup A",
-    title: "Line 2 — Backup Line A",
+    kicker: "03 / 06 · Line 2 — Drive",
+    title: "Line 2 — Backup Line A (Drive)",
     subtitle: "Parallel line ready to absorb shifted workload safely.",
   },
   {
     stage: 3,
     preset: "line3",
     durationMs: 1200,
-    kicker: "04 / 06 · Line 3 — Backup B",
-    title: "Line 3 — Backup Line B",
+    kicker: "04 / 06 · Line 3 — Packaging",
+    title: "Line 3 — Backup Line B (Packaging)",
     subtitle: "Inspection station tracking delayed product defect effects.",
   },
   {
@@ -1241,6 +1241,20 @@ export default function App() {
                     </div>
                   )}
 
+                  {latestRecord.recommendation.safety_validation.hard_limit_violations.length > 0 && (
+                    <div
+                      className="panel-elevated"
+                      style={{ borderLeft: "3px solid var(--status-red)", marginBottom: 12, padding: "10px 12px" }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 600, color: "#f28b82", marginBottom: 4 }}>
+                        Hard Safety Limit Violations
+                      </div>
+                      {latestRecord.recommendation.safety_validation.hard_limit_violations.map((v, idx) => (
+                        <div key={idx} className="text-muted" style={{ fontSize: 12.5 }}>• {v}</div>
+                      ))}
+                    </div>
+                  )}
+
                   {latestRecord.recommendation.uncertainty_notes.length > 0 && (
                     <div
                       className="panel-elevated"
@@ -1406,9 +1420,39 @@ export default function App() {
                           {ACTION_LABELS[latestRecord.stateless_comparison.recommended_action]}
                         </span>
                       </div>
-                      <p style={{ fontSize: 13, lineHeight: 1.55, color: "var(--text-cream)" }}>
+                      <p style={{ fontSize: 13, lineHeight: 1.55, color: "var(--text-cream)", marginBottom: 10 }}>
                         {latestRecord.stateless_comparison.rationale}
                       </p>
+                      {latestRecord.stateless_outcome && (
+                        <div
+                          style={{
+                            borderTop: "1px solid var(--border-subtle)",
+                            paddingTop: 10,
+                            marginTop: 8,
+                            display: "grid",
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <span className="mono" style={{ fontSize: 10.5, letterSpacing: "0.06em", color: "var(--status-amber)", fontWeight: 600 }}>
+                              COUNTERFACTUAL SIMULATION (ISOLATED SANDBOX)
+                            </span>
+                            <span className="mono text-muted" style={{ fontSize: 11 }}>
+                              Action: {ACTION_LABELS[latestRecord.stateless_outcome.action_applied]}
+                            </span>
+                          </div>
+                          <div className="mono" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 6, fontSize: 11.5 }}>
+                            <div><span className="text-muted">Temp</span><div>{latestRecord.stateless_outcome.post_line1_temp_c}°C</div></div>
+                            <div><span className="text-muted">Vib</span><div>{latestRecord.stateless_outcome.post_line1_vibration_mms}</div></div>
+                            <div><span className="text-muted">Output</span><div>{latestRecord.stateless_outcome.post_total_throughput_uph} UPH</div></div>
+                            <div><span className="text-muted">Scrap</span><div>{latestRecord.stateless_outcome.post_scrap_rate_pct}%</div></div>
+                            <div><span className="text-muted">Stop</span><div>{latestRecord.stateless_outcome.downtime_minutes}m</div></div>
+                          </div>
+                          <p className="text-muted" style={{ fontSize: 12, lineHeight: 1.45 }}>
+                            {latestRecord.stateless_outcome.immediate_summary} {latestRecord.stateless_outcome.delayed_summary}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1443,12 +1487,95 @@ export default function App() {
                           {ACTION_LABELS[latestRecord.recommendation.recommended_action]}
                         </span>
                       </div>
-                      <p style={{ fontSize: 13, lineHeight: 1.55, color: "#172A38" }}>
+                      <p style={{ fontSize: 13, lineHeight: 1.55, color: "#172A38", marginBottom: 10 }}>
                         {latestRecord.recommendation.rationale}
                       </p>
+                      {latestRecord.outcome ? (
+                        <div
+                          style={{
+                            borderTop: "1px solid rgba(23, 42, 56, 0.18)",
+                            paddingTop: 10,
+                            marginTop: 8,
+                            display: "grid",
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <span className="mono" style={{ fontSize: 10.5, letterSpacing: "0.06em", color: "#2d5a36", fontWeight: 700 }}>
+                              OBSERVED PLANT OUTCOME
+                            </span>
+                            <span className="mono" style={{ fontSize: 11, color: "#394B56" }}>
+                              Applied: {ACTION_LABELS[latestRecord.outcome.action_applied]}
+                            </span>
+                          </div>
+                          <div className="mono" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 6, fontSize: 11.5, color: "#172A38" }}>
+                            <div><span style={{ color: "#4e616d" }}>Temp</span><div><strong>{latestRecord.outcome.post_line1_temp_c}°C</strong></div></div>
+                            <div><span style={{ color: "#4e616d" }}>Vib</span><div><strong>{latestRecord.outcome.post_line1_vibration_mms}</strong></div></div>
+                            <div><span style={{ color: "#4e616d" }}>Output</span><div><strong>{latestRecord.outcome.post_total_throughput_uph} UPH</strong></div></div>
+                            <div><span style={{ color: "#4e616d" }}>Scrap</span><div><strong>{latestRecord.outcome.post_scrap_rate_pct}%</strong></div></div>
+                            <div><span style={{ color: "#4e616d" }}>Stop</span><div><strong>{latestRecord.outcome.downtime_minutes}m</strong></div></div>
+                          </div>
+                          <p style={{ fontSize: 12, lineHeight: 1.45, color: "#223746" }}>
+                            {latestRecord.outcome.immediate_summary} {latestRecord.outcome.delayed_summary}
+                          </p>
+                        </div>
+                      ) : (
+                        <div style={{ borderTop: "1px solid rgba(23, 42, 56, 0.18)", paddingTop: 8, fontSize: 12, color: "#394B56" }}>
+                          Pending operator approval — projected {latestRecord.recommendation.expected_outcome.expected_throughput_uph} UPH,{" "}
+                          {latestRecord.recommendation.expected_outcome.expected_scrap_rate_pct}% scrap,{" "}
+                          {latestRecord.recommendation.expected_outcome.expected_downtime_minutes}m downtime.
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
+
+                {latestRecord.outcome && latestRecord.stateless_outcome && (() => {
+                  const obs = latestRecord.outcome;
+                  const sim = latestRecord.stateless_outcome;
+                  const uphDelta = obs.post_total_throughput_uph - sim.post_total_throughput_uph;
+                  const scrapDelta = +(obs.post_scrap_rate_pct - sim.post_scrap_rate_pct).toFixed(2);
+                  const tempDelta = +(obs.post_line1_temp_c - sim.post_line1_temp_c).toFixed(1);
+                  const vibDelta = +(obs.post_line1_vibration_mms - sim.post_line1_vibration_mms).toFixed(2);
+                  const downDelta = obs.downtime_minutes - sim.downtime_minutes;
+                  const fmtSigned = (v: number, unit: string) => `${v > 0 ? "+" : ""}${v}${unit}`;
+                  return (
+                    <div
+                      className="panel-elevated mono"
+                      style={{
+                        marginTop: 12,
+                        padding: "10px 14px",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 16,
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        fontSize: 12,
+                      }}
+                    >
+                      <span className="text-muted" style={{ fontSize: 11, fontWeight: 600 }}>
+                        OBSERVED VS. COUNTERFACTUAL DELTA
+                      </span>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+                        <span style={{ color: uphDelta > 0 ? "#8eb895" : uphDelta < 0 ? "#e27a71" : "var(--text-cream)" }}>
+                          Throughput: {fmtSigned(uphDelta, " UPH")}
+                        </span>
+                        <span style={{ color: scrapDelta < 0 ? "#8eb895" : scrapDelta > 0 ? "#e27a71" : "var(--text-cream)" }}>
+                          Scrap: {fmtSigned(scrapDelta, "%")}
+                        </span>
+                        <span style={{ color: tempDelta < 0 ? "#8eb895" : tempDelta > 0 ? "#e27a71" : "var(--text-cream)" }}>
+                          Temp: {fmtSigned(tempDelta, "°C")}
+                        </span>
+                        <span style={{ color: vibDelta < 0 ? "#8eb895" : vibDelta > 0 ? "#e27a71" : "var(--text-cream)" }}>
+                          Vib: {fmtSigned(vibDelta, " mm/s")}
+                        </span>
+                        <span style={{ color: downDelta < 0 ? "#8eb895" : downDelta > 0 ? "#e27a71" : "var(--text-cream)" }}>
+                          Downtime: {fmtSigned(downDelta, "m")}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
             )}
 
@@ -1488,9 +1615,12 @@ export default function App() {
                       <Activity size={14} color="#64866A" />
                     </div>
                     <h3 style={{ fontSize: 14 }}>Machine Monitoring</h3>
-                    <div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       <span className={`badge ${badgeClass(latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity)}`}>
                         {latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity}
+                      </span>
+                      <span className="badge badge-muted">
+                        {latestRecord.recommendation.subsystem_bundle.machine_monitoring.evidence_status}
                       </span>
                     </div>
                     <p className="text-muted" style={{ fontSize: 12.5 }}>
@@ -1498,6 +1628,9 @@ export default function App() {
                     </p>
                     {latestRecord.recommendation.subsystem_bundle.machine_monitoring.anomalies_detected.map((a, i) => (
                       <div key={i} style={{ fontSize: 12, color: "var(--text-cream)" }}>• {a}</div>
+                    ))}
+                    {latestRecord.recommendation.subsystem_bundle.machine_monitoring.thresholds_crossed_or_approached.map((t, i) => (
+                      <div key={i} className="mono text-muted" style={{ fontSize: 11.5 }}>▸ {t}</div>
                     ))}
                     {latestRecord.recommendation.subsystem_bundle.machine_monitoring.data_quality_flags.map((f, i) => (
                       <div key={i} style={{ color: "#f0ca7d", fontSize: 12 }}>⚠ {f}</div>
@@ -1510,17 +1643,33 @@ export default function App() {
                       <Wrench size={14} color="#D9A441" />
                     </div>
                     <h3 style={{ fontSize: 14 }}>Predictive Maintenance</h3>
-                    <div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       <span className="badge badge-warn">
                         Urgency: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.urgency}
+                      </span>
+                      <span className="badge badge-muted">
+                        {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.evidence_status}
                       </span>
                     </div>
                     <p className="text-muted" style={{ fontSize: 12.5 }}>
                       Confidence: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.confidence_status}
                     </p>
+                    {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.confirmed_diagnosis && (
+                      <div style={{ fontSize: 12, color: "#8eb895" }}>
+                        Diagnosis: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.confirmed_diagnosis}
+                      </div>
+                    )}
                     {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.suspected_faults.map((f, i) => (
                       <div key={i} style={{ fontSize: 12, color: "var(--text-cream)" }}>• {f}</div>
                     ))}
+                    {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.supporting_evidence.map((e, i) => (
+                      <div key={i} className="text-muted" style={{ fontSize: 11.5 }}>▸ {e}</div>
+                    ))}
+                    {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.recommended_inspection && (
+                      <div className="mono text-muted" style={{ fontSize: 11.5 }}>
+                        Inspect: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.recommended_inspection}
+                      </div>
+                    )}
                   </div>
 
                   <div className="subsystem-cell">
@@ -1533,11 +1682,21 @@ export default function App() {
                       Defect {latestRecord.recommendation.subsystem_bundle.quality_control.defect_rate_pct}% · Yield{" "}
                       {latestRecord.recommendation.subsystem_bundle.quality_control.yield_pct}%
                     </div>
+                    <div className="mono text-muted" style={{ fontSize: 11.5 }}>
+                      Rework {latestRecord.recommendation.subsystem_bundle.quality_control.rework_rate_pct}% · Scrap{" "}
+                      {latestRecord.recommendation.subsystem_bundle.quality_control.scrap_units_last_hour} units/hr
+                    </div>
                     {latestRecord.recommendation.subsystem_bundle.quality_control.before_after_delta && (
                       <p className="text-muted" style={{ fontSize: 12.5 }}>
                         {latestRecord.recommendation.subsystem_bundle.quality_control.before_after_delta}
                       </p>
                     )}
+                    {latestRecord.recommendation.subsystem_bundle.quality_control.affected_batch_ids &&
+                      latestRecord.recommendation.subsystem_bundle.quality_control.affected_batch_ids.length > 0 && (
+                        <div className="mono text-muted" style={{ fontSize: 11.5 }}>
+                          Batches: {latestRecord.recommendation.subsystem_bundle.quality_control.affected_batch_ids.join(", ")}
+                        </div>
+                      )}
                     {latestRecord.recommendation.subsystem_bundle.quality_control.delayed_quality_effects.map((d, i) => (
                       <div key={i} style={{ color: "#f0ca7d", fontSize: 12 }}>• {d}</div>
                     ))}
@@ -1549,16 +1708,31 @@ export default function App() {
                       <Package size={14} color="#E66A38" />
                     </div>
                     <h3 style={{ fontSize: 14 }}>Inventory Management</h3>
-                    <div className="mono" style={{ fontSize: 12.5, color: "var(--text-cream-bright)" }}>
-                      {latestRecord.recommendation.subsystem_bundle.inventory_management.required_part_id}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span className="mono" style={{ fontSize: 12.5, color: "var(--text-cream-bright)" }}>
+                        {latestRecord.recommendation.subsystem_bundle.inventory_management.required_part_id}
+                      </span>
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.shortage_warning && (
+                        <span className="badge badge-crit">SHORTAGE</span>
+                      )}
                     </div>
                     <div className="mono text-muted" style={{ fontSize: 12 }}>
                       Stock {latestRecord.recommendation.subsystem_bundle.inventory_management.available_quantity} ·{" "}
-                      {latestRecord.recommendation.subsystem_bundle.inventory_management.batch_lot_id}
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.batch_lot_id} · Lead{" "}
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.lead_time_hours}h
                     </div>
-                    <p className="text-muted" style={{ fontSize: 12.5 }}>
+                    <p className="text-muted" style={{ fontSize: 12 }}>
+                      {latestRecord.recommendation.subsystem_bundle.inventory_management.storage_location} ·{" "}
                       {latestRecord.recommendation.subsystem_bundle.inventory_management.supplier_name}
                     </p>
+                    {latestRecord.recommendation.subsystem_bundle.inventory_management.approved_substitute_part_id && (
+                      <div className="mono" style={{ fontSize: 11.5, color: "var(--text-cream)" }}>
+                        Substitute: {latestRecord.recommendation.subsystem_bundle.inventory_management.approved_substitute_part_id}
+                      </div>
+                    )}
+                    {latestRecord.recommendation.subsystem_bundle.inventory_management.batch_reliability_notes.map((n, i) => (
+                      <div key={i} style={{ fontSize: 11.5, color: "#f0ca7d" }}>• {n}</div>
+                    ))}
                   </div>
 
                   <div className="subsystem-cell">
@@ -1571,9 +1745,20 @@ export default function App() {
                       {latestRecord.recommendation.subsystem_bundle.production_planning.current_total_throughput_uph} /{" "}
                       {latestRecord.recommendation.subsystem_bundle.production_planning.target_total_throughput_uph} units/hr
                     </div>
-                    <p className="text-muted" style={{ fontSize: 12.5 }}>
+                    <p className="text-muted" style={{ fontSize: 12 }}>
                       Backup capacity: Line 2 +{latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_2 ?? 0}, Line 3 +
-                      {latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_3 ?? 0} units/hr
+                      {latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_3 ?? 0} units/hr · Est. recovery{" "}
+                      {latestRecord.recommendation.subsystem_bundle.production_planning.estimated_recovery_minutes}m
+                    </p>
+                    {Object.entries(latestRecord.recommendation.subsystem_bundle.production_planning.action_tradeoffs).map(
+                      ([act, info]) => (
+                        <div key={act} className="mono text-muted" style={{ fontSize: 11.5 }}>
+                          {act}: {info.projected_total_uph} UPH ({info.downtime_minutes}m stop)
+                        </div>
+                      )
+                    )}
+                    <p className="text-muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+                      {latestRecord.recommendation.subsystem_bundle.production_planning.safety_precedence_note}
                     </p>
                   </div>
                 </section>

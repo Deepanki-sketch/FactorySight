@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Dict, Optional
 
 from backend.schemas import (
@@ -46,7 +47,7 @@ class FactorySimulator:
         self.lines = {
             AssemblyLineId.LINE_1: AssemblyLineState(
                 line_id=AssemblyLineId.LINE_1,
-                name="Line 1 (Main Assembly)",
+                name="Line 1 — Main Assembly (Spindle)",
                 status=LineStatus.NOMINAL,
                 telemetry=SensorReading(
                     line_id=AssemblyLineId.LINE_1,
@@ -70,7 +71,7 @@ class FactorySimulator:
             ),
             AssemblyLineId.LINE_2: AssemblyLineState(
                 line_id=AssemblyLineId.LINE_2,
-                name="Line 2 (Backup Line A)",
+                name="Line 2 — Backup Line A (Drive)",
                 status=LineStatus.NOMINAL,
                 telemetry=SensorReading(
                     line_id=AssemblyLineId.LINE_2,
@@ -94,7 +95,7 @@ class FactorySimulator:
             ),
             AssemblyLineId.LINE_3: AssemblyLineState(
                 line_id=AssemblyLineId.LINE_3,
-                name="Line 3 (Backup Line B)",
+                name="Line 3 — Backup Line B (Packaging)",
                 status=LineStatus.NOMINAL,
                 telemetry=SensorReading(
                     line_id=AssemblyLineId.LINE_3,
@@ -544,4 +545,26 @@ class FactorySimulator:
                 "Inventory Management": "No parts consumed during hold",
                 "Production Planning": f"Output at {total_uph:.0f}/360 units/hr with Lines 2 & 3 at nominal",
             },
+        )
+
+    def simulate_counterfactual(
+        self,
+        snapshot: FactoryStateSnapshot,
+        incident: IncidentInput,
+        action: ActionType,
+        redistribute_to_lines: Optional[Dict[str, float]] = None,
+    ) -> OutcomeSnapshot:
+        """Simulate an alternative action against an isolated copy of pre-incident state without mutating live plant/inventory."""
+        clone = FactorySimulator(
+            maintenance=copy.deepcopy(self.maintenance),
+            quality=copy.deepcopy(self.quality),
+            inventory=copy.deepcopy(self.inventory),
+        )
+        clone.tick = snapshot.tick
+        clone.scenario_step = snapshot.scenario_step
+        clone.lines = copy.deepcopy(snapshot.lines)
+        return clone.apply_action(
+            incident=incident,
+            action=action,
+            redistribute_to_lines=redistribute_to_lines,
         )

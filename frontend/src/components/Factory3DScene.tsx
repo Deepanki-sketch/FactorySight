@@ -317,9 +317,9 @@ export const Factory3DScene: React.FC<Factory3DSceneProps> = ({
     });
 
     const lineConfigs: { id: AssemblyLineId; x: number; title: string; kind: "spindle" | "drive" | "packaging" }[] = [
-      { id: "LINE_1", x: -7.6, title: "LINE 1 — MAIN", kind: "spindle" },
-      { id: "LINE_2", x: 0, title: "LINE 2 — BACKUP A", kind: "drive" },
-      { id: "LINE_3", x: 7.6, title: "LINE 3 — BACKUP B", kind: "packaging" },
+      { id: "LINE_1", x: -7.6, title: "LINE 1 — MAIN (SPINDLE)", kind: "spindle" },
+      { id: "LINE_2", x: 0, title: "LINE 2 — BACKUP A (DRIVE)", kind: "drive" },
+      { id: "LINE_3", x: 7.6, title: "LINE 3 — BACKUP B (PACKAGING)", kind: "packaging" },
     ];
 
     interface LineRig {

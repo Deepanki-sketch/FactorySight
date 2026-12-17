@@ -147,8 +147,9 @@ class FactoryOrchestrator:
             human_approved=True if auto_approve else None,
         )
 
-        # For step >= 4, run Stateless Baseline on exact same pre-action snapshot for fair comparison
+        # For step >= 4, run Stateless Baseline + counterfactual simulation on exact pre-action snapshot
         stateless_cmp = None
+        stateless_out = None
         if step >= 4:
             stateless_cmp = self.executor.analyze_and_propose(
                 incident=incident,
@@ -156,11 +157,18 @@ class FactoryOrchestrator:
                 stateless=True,
                 human_approved=True if auto_approve else None,
             )
+            stateless_out = self.simulator.simulate_counterfactual(
+                snapshot=snap_before,
+                incident=incident,
+                action=stateless_cmp.recommended_action,
+                redistribute_to_lines=stateless_cmp.redistribute_to_lines,
+            )
 
         record = IncidentRunRecord(
             incident=incident,
             recommendation=recommendation,
             stateless_comparison=stateless_cmp,
+            stateless_outcome=stateless_out,
         )
         self.records.append(record)
 

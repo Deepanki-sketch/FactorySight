@@ -93,6 +93,7 @@ export interface SubsystemBundle {
     yield_pct: number;
     before_after_delta?: string | null;
     delayed_quality_effects: string[];
+    affected_batch_ids?: string[];
     uncertainty_note: string;
     data_missing: boolean;
   };
@@ -211,6 +212,7 @@ export interface IncidentRunRecord {
   outcome?: OutcomeSnapshot | null;
   reflection?: ReflectorEvaluation | null;
   stateless_comparison?: ExecutorRecommendation | null;
+  stateless_outcome?: OutcomeSnapshot | null;
 }
 
 export interface HindsightActivityEntry {

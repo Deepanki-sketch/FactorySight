@@ -286,3 +286,4 @@ class IncidentRunRecord(BaseModel):
     outcome: Optional[OutcomeSnapshot] = None
     reflection: Optional[ReflectorEvaluation] = None
     stateless_comparison: Optional[ExecutorRecommendation] = None
+    stateless_outcome: Optional[OutcomeSnapshot] = None
