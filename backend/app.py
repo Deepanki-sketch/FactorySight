@@ -152,6 +152,18 @@ class FactoryOrchestrator:
         self.pending_incident_id = None
         return self._execute_and_reflect(target)
 
+    def seed_past_shift(self) -> Dict:
+        """Populate Hindsight with 3 completed prior incidents so immediate recall can be demonstrated."""
+        self.reset()
+        for step in (1, 2, 3):
+            self.run_scenario_step(step=step, inject_stale=False, auto_approve=True)
+        return self.get_dashboard_state()
+
+    def repeat_fault(self, auto_approve: bool = False) -> Dict:
+        """Trigger the next recurring Line 1 fault to demonstrate Hindsight recall in action."""
+        next_step = min(4, len(self.records) + 1)
+        return self.run_scenario_step(step=next_step, inject_stale=False, auto_approve=auto_approve)
+
     def _execute_and_reflect(self, record: IncidentRunRecord) -> Dict:
         outcome = self.simulator.apply_action(
             incident=record.incident,
@@ -213,6 +225,16 @@ def get_state() -> Dict:
 @app.post("/api/reset")
 def reset_demo() -> Dict:
     return orchestrator.reset()
+
+
+@app.post("/api/scenario/seed")
+def seed_past_shift() -> Dict:
+    return orchestrator.seed_past_shift()
+
+
+@app.post("/api/scenario/repeat")
+def trigger_repeat_fault(auto_approve: bool = False) -> Dict:
+    return orchestrator.repeat_fault(auto_approve=auto_approve)
 
 
 @app.post("/api/scenario/step/{step}")

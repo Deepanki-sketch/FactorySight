@@ -181,3 +181,10 @@ def test_fastapi_endpoints_human_approval_and_comparison(tmp_path: Path) -> None
     assert s4["record"]["recommendation"]["recommended_action"] == "ISOLATE_AND_REDISTRIBUTE"
     assert s4["record"]["stateless_comparison"]["recommended_action"] == "DERATE_70"
 
+    # Seed past shift + repeat fault shows immediate recall without manual steps 1-3
+    seeded = client.post("/api/scenario/seed").json()
+    assert len(seeded["incidents"]) == 3
+    rep = client.post("/api/scenario/repeat?auto_approve=true").json()
+    assert rep["record"]["recommendation"]["recommended_action"] == "ISOLATE_AND_REDISTRIBUTE"
+    assert len(rep["record"]["recommendation"]["recalled_memories"]) >= 3
+

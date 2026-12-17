@@ -168,9 +168,9 @@ export const Factory3DScene: React.FC<Factory3DSceneProps> = ({
     scene.add(bannerMesh);
 
     const lineConfigs: { id: AssemblyLineId; x: number; title: string }[] = [
-      { id: "LINE_1", x: -7.2, title: "LINE 1 • SPINDLE" },
-      { id: "LINE_2", x: 0, title: "LINE 2 • DRIVE" },
-      { id: "LINE_3", x: 7.2, title: "LINE 3 • PACKAGING" },
+      { id: "LINE_1", x: -7.2, title: "LINE 1 • MAIN" },
+      { id: "LINE_2", x: 0, title: "LINE 2 • BACKUP A" },
+      { id: "LINE_3", x: 7.2, title: "LINE 3 • BACKUP B" },
     ];
 
     interface LineRig {
@@ -405,9 +405,9 @@ export const Factory3DScene: React.FC<Factory3DSceneProps> = ({
           rig.lastLabelKey = key;
           const hexStr = `#${statusColor.toString(16).padStart(6, "0")}`;
           const newTex = makeLineLabelTexture(
-            `${rig.id.replace("_", " ")} • ${line.throughput_uph.toFixed(0)} UPH`,
-            line.status,
-            `${tStr} | ${line.telemetry.speed_pct.toFixed(0)}% SPD`,
+            `${rig.id.replace("_", " ")} • ${line.throughput_uph.toFixed(0)} units/hr`,
+            line.status.replace("_", " "),
+            `${tStr} | ${line.telemetry.speed_pct.toFixed(0)}% speed`,
             hexStr
           );
           const sprMat = rig.labelSprite.material as THREE.SpriteMaterial;
@@ -478,7 +478,7 @@ export const Factory3DScene: React.FC<Factory3DSceneProps> = ({
 
       <div style={{ position: "absolute", top: 10, right: 10, display: "flex", gap: 6, alignItems: "center" }}>
         <span className="badge badge-nominal">
-          {factoryState.total_throughput_uph} / {factoryState.target_total_uph} UPH
+          {factoryState.total_throughput_uph} / {factoryState.target_total_uph} units/hr
         </span>
         <span className="badge badge-neutral">
           Scrap {factoryState.total_scrap_rate_pct}%

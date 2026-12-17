@@ -9,16 +9,39 @@ import {
   Database,
   Factory,
   GitCompare,
+  History,
   Layers,
   Package,
   RefreshCw,
+  Repeat,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Wrench,
 } from "lucide-react";
 import { Factory3DScene } from "./components/Factory3DScene";
-import type { AssemblyLineId, DashboardState, IncidentRunRecord } from "./types";
+import type { ActionType, AssemblyLineId, DashboardState, IncidentRunRecord } from "./types";
+
+const ACTION_LABELS: Record<ActionType, string> = {
+  MAINTAIN: "Keep Running (100%)",
+  DERATE_70: "Slow Line 1 to 70%",
+  DERATE_85: "Slow Line 1 to 85%",
+  CONTROLLED_SHUTDOWN: "Stop Line 1 Safely",
+  ISOLATE_AND_REDISTRIBUTE: "Stop Line 1 + Shift Work to Lines 2 & 3",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  NOMINAL: "Running Smoothly",
+  WARNING: "Overheating Warning",
+  CRITICAL: "Critical Fault",
+  DERATED: "Slowed Down",
+  SHUTDOWN: "Stopped Safely",
+  LOAD_BOOSTED: "Taking Extra Work",
+  SUCCESS: "Worked Well",
+  MIXED: "Mixed Result",
+  FAILURE: "Failed",
+};
 
 function badgeClass(status: string): string {
   switch (status) {
@@ -42,13 +65,7 @@ function badgeClass(status: string): string {
   }
 }
 
-function Sparkline({
-  values,
-  color,
-}: {
-  values: number[];
-  color: string;
-}) {
+function Sparkline({ values, color }: { values: number[]; color: string }) {
   if (!values || values.length < 2) return null;
   const min = Math.min(...values) - 1;
   const max = Math.max(...values) + 1;
@@ -77,10 +94,10 @@ function Sparkline({
 }
 
 const SCENARIO_STEPS = [
-  { step: 1, label: "Thermal Drift" },
-  { step: 2, label: "Recurring Surge" },
-  { step: 3, label: "Bearing Fault" },
-  { step: 4, label: "Memory vs. Stateless" },
+  { step: 1, label: "1st Fault (New)" },
+  { step: 2, label: "2nd Fault (Recall)" },
+  { step: 3, label: "Severe Fault" },
+  { step: 4, label: "Smart Shift + Compare" },
 ];
 
 export default function App() {
@@ -137,6 +154,37 @@ export default function App() {
     }
   };
 
+  const runSeedPast = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/scenario/seed", { method: "POST" });
+      if (!res.ok) throw new Error(`Seed failed (HTTP ${res.status})`);
+      const json: DashboardState = await res.json();
+      setData(json);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Seed error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const runRepeatFault = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/scenario/repeat", { method: "POST" });
+      if (!res.ok) throw new Error(`Repeat fault failed (HTTP ${res.status})`);
+      const json = await res.json();
+      if (json.state) setData(json.state);
+      else await fetchState();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Repeat fault error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleApproval = async (incidentId: string, approved: boolean) => {
     setLoading(true);
     try {
@@ -148,7 +196,6 @@ export default function App() {
       const json = await res.json();
       if (json.state) setData(json.state);
       else await fetchState();
-      if (injectStale) setInjectStale(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed");
     } finally {
@@ -192,9 +239,17 @@ export default function App() {
   const currentStep = data?.factory_state.scenario_step ?? 0;
   const lineOrder: AssemblyLineId[] = ["LINE_1", "LINE_2", "LINE_3"];
 
+  const retainedMemories = (data?.incidents ?? []).filter((r) => !!r.reflection);
+  const recalledIds = new Set(
+    (latestRecord?.recommendation.recalled_memories ?? [])
+      .map((m) => m.incident_id)
+      .filter(Boolean)
+  );
+  const recalledCount = latestRecord?.recommendation.recalled_memories.length ?? 0;
+
   return (
     <div className="app-shell">
-      {/* Unified Command Header + 4-Step Incident Pipeline */}
+      {/* Unified Header + Simple 4-Step Pipeline */}
       <header className="card nav-shell">
         <div className="brand-wrap">
           <div className="brand-mark">FS</div>
@@ -204,7 +259,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="stepper" aria-label="Incident Learning Sequence">
+        <nav className="stepper" aria-label="Learning Progression">
           {SCENARIO_STEPS.map(({ step, label }) => {
             const isDone = completedSteps >= step;
             const isActive = currentStep === step && !isDone;
@@ -232,10 +287,23 @@ export default function App() {
 
         <div className="pill-row">
           <span className={`badge ${badgeClass(data?.hindsight_mode || "LOCAL_SANDBOX_FALLBACK")}`}>
-            <Brain size={12} /> {data?.hindsight_mode === "HINDSIGHT_CLOUD" ? "Hindsight Cloud" : data?.hindsight_mode === "UNAVAILABLE" ? "Memory Offline" : "Memory Sandbox"}
+            <Brain size={12} />{" "}
+            {data?.hindsight_mode === "HINDSIGHT_CLOUD"
+              ? "Hindsight Cloud Live"
+              : data?.hindsight_mode === "UNAVAILABLE"
+              ? "Hindsight Offline"
+              : "Memory Sandbox"}
           </span>
+          <button
+            className="btn btn-accent"
+            disabled={loading || !!pendingId}
+            onClick={runRepeatFault}
+            title="Trigger the next fault on Line 1 and watch Hindsight recall past lessons"
+          >
+            <Repeat size={12} /> Repeat Fault
+          </button>
           <button className="btn" onClick={() => setShowFaultLab((v) => !v)}>
-            <SlidersHorizontal size={12} /> Test Lab
+            <SlidersHorizontal size={12} /> Tools
           </button>
           <button className="btn" disabled={loading} onClick={handleReset}>
             <RefreshCw size={12} /> Reset
@@ -243,18 +311,32 @@ export default function App() {
         </div>
       </header>
 
-      {/* Collapsible Reliability Test Controls */}
+      {/* Optional Demo Tools Bar */}
       {showFaultLab && (
-        <div className="card" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 16px", background: "#faf9f6" }}>
+        <div
+          className="card"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            padding: "10px 16px",
+            background: "#faf9f6",
+          }}
+        >
           <span className="muted">
-            <strong>Reliability & Safety Probes:</strong> Test stale sensor interlocks, Hindsight outage non-fabrication, and LLM mode ({data?.groq_configured ? data.groq_model : "Deterministic Fallback"}).
+            <strong>Demo Shortcuts & Safety Checks:</strong> Pre-load 3 past incidents to test immediate recall, or simulate sensor/memory failures.
           </span>
           <div className="pill-row">
+            <button className="btn" disabled={loading || !!pendingId} onClick={runSeedPast}>
+              <History size={12} /> Load 3 Past Incidents
+            </button>
             <button className={`btn ${injectStale ? "btn-danger" : ""}`} onClick={() => setInjectStale((v) => !v)}>
-              <AlertTriangle size={12} /> Stale Sensor: {injectStale ? "ON" : "OFF"}
+              <AlertTriangle size={12} /> Broken Sensor: {injectStale ? "ON" : "OFF"}
             </button>
             <button className={`btn ${simOutage ? "btn-danger" : ""}`} onClick={toggleOutage}>
-              <Database size={12} /> Hindsight Outage: {simOutage ? "ON" : "OFF"}
+              <Database size={12} /> Memory Outage: {simOutage ? "ON" : "OFF"}
             </button>
           </div>
         </div>
@@ -273,7 +355,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Hero Split: 3D Factory Studio (Left) + Live AI Decision & Reflection Co-Pilot (Right) */}
+      {/* Hero Split: 3D Factory Studio (Left) + Live AI Decision & Learning (Right) */}
       {data && (
         <section className="hero-split">
           <div className="card" style={{ padding: 12 }}>
@@ -281,7 +363,9 @@ export default function App() {
               factoryState={data.factory_state}
               activeAgentStep={
                 latestRecord
-                  ? `${latestRecord.incident.incident_id}: ${latestRecord.recommendation.recommended_action}`
+                  ? `${latestRecord.incident.incident_id}: ${
+                      ACTION_LABELS[latestRecord.recommendation.recommended_action]
+                    }`
                   : undefined
               }
             />
@@ -291,14 +375,15 @@ export default function App() {
             {pendingId && latestRecord && (
               <div className="approval-box">
                 <div style={{ fontWeight: 700, fontSize: 13, color: "#92400e", display: "flex", alignItems: "center", gap: 6 }}>
-                  <ShieldAlert size={16} /> Operator Approval Required ({pendingId})
+                  <ShieldAlert size={16} /> Human Approval Needed
                 </div>
                 <div className="muted">
-                  Action Validator paused <strong>{latestRecord.recommendation.recommended_action}</strong> for human confirmation.
+                  The AI wants to{" "}
+                  <strong>{ACTION_LABELS[latestRecord.recommendation.recommended_action]}</strong>. Approve to run?
                 </div>
                 <div className="pill-row">
                   <button className="btn btn-accent" disabled={loading} onClick={() => handleApproval(pendingId, true)}>
-                    <CheckCircle2 size={14} /> Approve & Execute
+                    <CheckCircle2 size={14} /> Approve & Run
                   </button>
                   <button className="btn btn-danger" disabled={loading} onClick={() => handleApproval(pendingId, false)}>
                     Reject
@@ -308,63 +393,62 @@ export default function App() {
             )}
 
             {!latestRecord ? (
-              <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%", gap: 10 }}>
-                <div className="section-title"><Brain size={14} /> AI Decision & Reflection Loop</div>
+              <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%", gap: 12 }}>
+                <div className="section-title"><Brain size={14} /> How FactorySight Learns</div>
                 <p style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>
-                  Click Step 1 (Thermal Drift) above to begin.
+                  Start from scratch or load past shift memories.
                 </p>
                 <p className="muted" style={{ margin: 0 }}>
-                  Watch Executor query all 5 industrial subsystems, recall prior Hindsight experiences, validate safety limits, and let Reflector store cross-functional lessons across the 3 assembly lines.
+                  Click <strong>1st Fault (New)</strong> to see a fresh problem, then click{" "}
+                  <strong>Repeat Fault</strong> to watch Hindsight remember what went wrong last time and choose a better fix.
                 </p>
+                <div className="pill-row">
+                  <button className="btn btn-accent" disabled={loading} onClick={() => runStep(1)}>
+                    Start 1st Fault
+                  </button>
+                  <button className="btn" disabled={loading} onClick={runSeedPast}>
+                    <History size={13} /> Load 3 Past Incidents
+                  </button>
+                </div>
               </div>
             ) : (
               <>
                 <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <span className="section-title" style={{ margin: 0 }}><Cpu size={13} /> Executor · {latestRecord.incident.incident_id}</span>
-                    <span className="badge badge-blue">{latestRecord.recommendation.recommended_action}</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                    <span className="section-title" style={{ margin: 0 }}>
+                      <Cpu size={13} /> AI Decision ({latestRecord.incident.incident_id})
+                    </span>
+                    <span className="badge badge-blue">
+                      {ACTION_LABELS[latestRecord.recommendation.recommended_action]}
+                    </span>
                   </div>
                   <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "6px 0 8px" }}>
                     {latestRecord.recommendation.rationale}
                   </p>
                   <div className="pill-row">
-                    <span className="badge badge-nominal">Safety Validated</span>
-                    <span className="badge badge-neutral">
-                      Recalled {latestRecord.recommendation.recalled_memories.length} memories
+                    <span className="badge badge-nominal">Safety Checked</span>
+                    <span className={`badge ${recalledCount > 0 ? "badge-blue" : "badge-neutral"}`}>
+                      <Sparkles size={11} />{" "}
+                      {recalledCount > 0
+                        ? `Recalled ${recalledCount} Past ${recalledCount === 1 ? "Memory" : "Memories"}`
+                        : "New Fault (0 Past Memories)"}
                     </span>
                   </div>
                 </div>
-
-                {latestRecord.recommendation.recalled_memories.length > 0 && (
-                  <div className="subcard-soft">
-                    <div className="section-title" style={{ marginBottom: 6 }}>Hindsight Precedents</div>
-                    {latestRecord.recommendation.recalled_memories.slice(0, 3).map((m) => (
-                      <div key={m.memory_id} style={{ fontSize: 11.5, marginBottom: 6, paddingBottom: 6, borderBottom: "1px solid #ece9e0" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}>
-                          <strong>{m.incident_id || m.memory_id}</strong>
-                          <span className="mono muted">score {m.relevance_score}</span>
-                        </div>
-                        <div className="muted">{m.lesson || m.summary}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
 
                 {latestRecord.reflection && (
                   <div style={{ padding: "10px 12px", borderRadius: 10, background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                       <strong style={{ fontSize: 12, color: "#065f46", display: "flex", alignItems: "center", gap: 5 }}>
-                        <Brain size={13} /> Reflector Lesson
+                        <Brain size={13} /> Saved Lesson to Hindsight
                       </strong>
                       <span className={`badge ${badgeClass(latestRecord.reflection.outcome_classification)}`}>
-                        {latestRecord.reflection.outcome_classification}
+                        {STATUS_LABELS[latestRecord.reflection.outcome_classification] ||
+                          latestRecord.reflection.outcome_classification}
                       </span>
                     </div>
                     <div style={{ fontSize: 12.5, color: "#064e3b", lineHeight: 1.45 }}>
                       {latestRecord.reflection.revised_lesson}
-                    </div>
-                    <div className="muted" style={{ marginTop: 4, fontSize: 11 }}>
-                      Expected vs Actual: {latestRecord.reflection.expected_vs_actual.throughput_uph} · {latestRecord.reflection.expected_vs_actual.scrap_rate_pct}
                     </div>
                   </div>
                 )}
@@ -374,26 +458,94 @@ export default function App() {
         </section>
       )}
 
-      {/* Stateless vs FactorySight Spotlight (Step 4+) */}
+      {/* ALWAYS-VISIBLE Hindsight Memory Bank Strip */}
+      <section className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>
+            <Brain size={14} /> Hindsight Shared Memory Bank ({retainedMemories.length} Saved{" "}
+            {retainedMemories.length === 1 ? "Memory" : "Memories"})
+          </h2>
+          <div className="pill-row">
+            {recalledCount > 0 ? (
+              <span className="badge badge-blue">
+                <Sparkles size={11} /> Active Recall: Used {recalledCount} saved memories for {latestRecord?.incident.incident_id}
+              </span>
+            ) : (
+              <span className="badge badge-neutral">
+                {retainedMemories.length === 0
+                  ? "Empty bank — run 1st Fault to save Memory #1"
+                  : "Memories ready for next repeat fault"}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {retainedMemories.length === 0 ? (
+          <div className="muted">
+            No lessons saved yet. Run <strong>1st Fault</strong> (or click <strong>Load 3 Past Incidents</strong> in Tools) to populate Hindsight, then trigger a repeat fault to watch Hindsight recall it live.
+          </div>
+        ) : (
+          <div className="grid-3">
+            {retainedMemories.map((rec, idx) => {
+              const wasRecalled =
+                recalledIds.has(rec.incident.incident_id) ||
+                (recalledCount > 0 && rec.incident.incident_id !== latestRecord?.incident.incident_id);
+              return (
+                <div
+                  key={rec.incident.incident_id}
+                  className="subcard-soft"
+                  style={{
+                    borderColor: wasRecalled ? "#2563eb" : undefined,
+                    background: wasRecalled ? "#eff6ff" : undefined,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                    <strong style={{ fontSize: 12 }}>
+                      Memory #{idx + 1} · {rec.incident.incident_id}
+                    </strong>
+                    <span className={`badge ${wasRecalled ? "badge-blue" : "badge-nominal"}`}>
+                      {wasRecalled ? "RECALLED NOW" : "RETAINED"}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>
+                    Tried: {ACTION_LABELS[rec.recommendation.recommended_action]}
+                  </div>
+                  <div className="muted" style={{ fontSize: 11.5 }}>
+                    {rec.reflection?.revised_lesson}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Stateless vs FactorySight Comparison (Step 4) */}
       {latestRecord?.stateless_comparison && (
         <section className="card" style={{ borderColor: "#a7f3d0" }}>
           <h2 className="section-title">
-            <GitCompare size={14} /> Proof of Learning: Stateless Baseline vs. Hindsight-Enabled FactorySight ({latestRecord.incident.incident_id})
+            <GitCompare size={14} /> Proof of Learning: Without Memory vs. With Hindsight ({latestRecord.incident.incident_id})
           </h2>
           <div className="grid-2">
             <div style={{ padding: 12, borderRadius: 10, background: "#fff1f2", border: "1px solid #fecdd3" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: 13 }}>Stateless Baseline (0 Memories)</strong>
-                <span className="badge badge-crit">{latestRecord.stateless_comparison.recommended_action}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <strong style={{ fontSize: 13 }}>Without Memory (Stateless AI)</strong>
+                <span className="badge badge-crit">
+                  {ACTION_LABELS[latestRecord.stateless_comparison.recommended_action]}
+                </span>
               </div>
               <p className="muted" style={{ margin: "6px 0 0", color: "#4c0519" }}>
                 {latestRecord.stateless_comparison.rationale}
               </p>
             </div>
             <div style={{ padding: 12, borderRadius: 10, background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong style={{ fontSize: 13 }}>FactorySight ({latestRecord.recommendation.recalled_memories.length} Hindsight Memories)</strong>
-                <span className="badge badge-nominal">{latestRecord.recommendation.recommended_action}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <strong style={{ fontSize: 13 }}>
+                  With Hindsight ({recalledCount} Memories Used)
+                </strong>
+                <span className="badge badge-nominal">
+                  {ACTION_LABELS[latestRecord.recommendation.recommended_action]}
+                </span>
               </div>
               <p className="muted" style={{ margin: "6px 0 0", color: "#064e3b" }}>
                 {latestRecord.recommendation.rationale}
@@ -403,7 +555,7 @@ export default function App() {
         </section>
       )}
 
-      {/* 3 Assembly Lines Telemetry Strip with Live Trend Sparklines */}
+      {/* 3 Assembly Lines Live Strip */}
       {data && (
         <section className="grid-3">
           {lineOrder.map((lid) => {
@@ -424,7 +576,9 @@ export default function App() {
               <div key={lid} className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                   <strong style={{ fontSize: 13 }}>{line.name}</strong>
-                  <span className={`badge ${badgeClass(line.status)}`}>{line.status}</span>
+                  <span className={`badge ${badgeClass(line.status)}`}>
+                    {STATUS_LABELS[line.status] || line.status}
+                  </span>
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -433,25 +587,22 @@ export default function App() {
                       {tel.temperature_c !== null ? `${tel.temperature_c.toFixed(1)}°C` : "MISSING"}
                     </div>
                     <div className="muted">
-                      Vib {tel.vibration_mms !== null ? `${tel.vibration_mms.toFixed(2)} mm/s` : "N/A"} · {line.throughput_uph.toFixed(0)} UPH
+                      Vibration {tel.vibration_mms !== null ? `${tel.vibration_mms.toFixed(2)} mm/s` : "N/A"} ·{" "}
+                      {line.throughput_uph.toFixed(0)} units/hr
                     </div>
                   </div>
                   <Sparkline values={line.temperature_history} color={strokeColor} />
                 </div>
 
-                <div className="meter-track" title="Thermal envelope (35°C – 95°C safety ceiling)">
+                <div className="meter-track" title="Machine heat meter (safe limit 92°C)">
                   <div className="meter-fill" style={{ width: `${tempPct}%`, backgroundColor: strokeColor }} />
                 </div>
 
                 <div className="metric-row" style={{ marginTop: 8 }}>
-                  <span className="muted">Speed / Load / Scrap</span>
+                  <span className="muted">Speed · Work Share · Defects</span>
                   <span className="mono">
-                    {tel.speed_pct.toFixed(0)}% · {tel.load_share_pct.toFixed(1)}% · {line.defect_rate_pct.toFixed(1)}%
+                    {tel.speed_pct.toFixed(0)}% · {tel.load_share_pct.toFixed(0)}% · {line.defect_rate_pct.toFixed(1)}%
                   </span>
-                </div>
-                <div className="metric-row">
-                  <span className="muted">Component Lot</span>
-                  <span className="mono">{tel.active_component_lot} {tel.stale ? "⚠ STALE" : ""}</span>
                 </div>
               </div>
             );
@@ -459,50 +610,45 @@ export default function App() {
         </section>
       )}
 
-      {/* Bottom Workspace Tabs */}
+      {/* Bottom Tabs: 5 Factory Departments & Live Hindsight Logs */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div className="tabs-bar">
           <button className={`tab-btn ${activeTab === "subsystems" ? "active" : ""}`} onClick={() => setActiveTab("subsystems")}>
-            5 Mandatory Subsystems {latestRecord ? `(${latestRecord.incident.incident_id})` : ""}
+            5 Factory Departments {latestRecord ? `(${latestRecord.incident.incident_id})` : ""}
           </button>
           <button className={`tab-btn ${activeTab === "memory" ? "active" : ""}`} onClick={() => setActiveTab("memory")}>
-            Hindsight Memory & Timeline ({data?.hindsight_activity.length ?? 0})
+            Hindsight Raw Log & Timeline ({data?.hindsight_activity.length ?? 0})
           </button>
         </div>
-        <span className="muted">All telemetry & outcomes are controlled simulation data</span>
+        <span className="muted">Simulated factory readings for demonstration</span>
       </div>
 
       {activeTab === "subsystems" && (
         latestRecord ? (
           <section className="grid-5">
             <div className="card">
-              <div className="section-title"><Activity size={13} /> 1. Monitoring</div>
+              <div className="section-title"><Activity size={13} /> 1. Machine Sensors</div>
               <span className={`badge ${badgeClass(latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity)}`}>
                 {latestRecord.recommendation.subsystem_bundle.machine_monitoring.severity}
               </span>
               <p className="muted">{latestRecord.recommendation.subsystem_bundle.machine_monitoring.trend_direction}</p>
-              {latestRecord.recommendation.subsystem_bundle.machine_monitoring.data_quality_flags.map((f, i) => (
-                <div key={i} style={{ color: "#be123c", fontSize: 11 }}>⚠ {f}</div>
-              ))}
             </div>
 
             <div className="card">
               <div className="section-title"><Wrench size={13} /> 2. Maintenance</div>
               <span className="badge badge-warn">
-                {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.urgency}
+                Urgency: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.urgency}
               </span>
               <p className="muted">
-                Confidence: {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.confidence_status}
+                {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.suspected_faults[0] ||
+                  "Bearing wear check"}
               </p>
-              {latestRecord.recommendation.subsystem_bundle.predictive_maintenance.suspected_faults.map((f, i) => (
-                <div key={i} className="muted">• {f}</div>
-              ))}
             </div>
 
             <div className="card">
-              <div className="section-title"><ShieldCheck size={13} /> 3. Quality</div>
+              <div className="section-title"><ShieldCheck size={13} /> 3. Product Quality</div>
               <div className="metric-row">
-                <span className="muted">Defect / Yield</span>
+                <span className="muted">Defects / Good Yield</span>
                 <span className="mono">
                   {latestRecord.recommendation.subsystem_bundle.quality_control.defect_rate_pct}% /{" "}
                   {latestRecord.recommendation.subsystem_bundle.quality_control.yield_pct}%
@@ -512,38 +658,36 @@ export default function App() {
             </div>
 
             <div className="card">
-              <div className="section-title"><Package size={13} /> 4. Inventory</div>
+              <div className="section-title"><Package size={13} /> 4. Spare Parts</div>
               <div className="metric-row">
-                <span className="muted">Part</span>
-                <span className="mono">{latestRecord.recommendation.subsystem_bundle.inventory_management.required_part_id}</span>
-              </div>
-              <div className="metric-row">
-                <span className="muted">Stock / Lot</span>
+                <span className="muted">Bearing Stock</span>
                 <span className="mono">
-                  {latestRecord.recommendation.subsystem_bundle.inventory_management.available_quantity} ·{" "}
-                  {latestRecord.recommendation.subsystem_bundle.inventory_management.batch_lot_id}
-                </span>
-              </div>
-            </div>
-
-            <div className="card">
-              <div className="section-title"><Factory size={13} /> 5. Planning</div>
-              <div className="metric-row">
-                <span className="muted">Output</span>
-                <span className="mono">
-                  {latestRecord.recommendation.subsystem_bundle.production_planning.current_total_throughput_uph} /{" "}
-                  {latestRecord.recommendation.subsystem_bundle.production_planning.target_total_throughput_uph} UPH
+                  {latestRecord.recommendation.subsystem_bundle.inventory_management.available_quantity} in stock
                 </span>
               </div>
               <p className="muted">
-                Spare: L2 +{latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_2 ?? 0}, L3 +
-                {latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_3 ?? 0} UPH
+                Supplier: {latestRecord.recommendation.subsystem_bundle.inventory_management.supplier_name}
+              </p>
+            </div>
+
+            <div className="card">
+              <div className="section-title"><Factory size={13} /> 5. Production Plan</div>
+              <div className="metric-row">
+                <span className="muted">Factory Output</span>
+                <span className="mono">
+                  {latestRecord.recommendation.subsystem_bundle.production_planning.current_total_throughput_uph} /{" "}
+                  {latestRecord.recommendation.subsystem_bundle.production_planning.target_total_throughput_uph} units/hr
+                </span>
+              </div>
+              <p className="muted">
+                Backup space: Line 2 (+{latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_2 ?? 0}), Line 3 (+
+                {latestRecord.recommendation.subsystem_bundle.production_planning.spare_capacity_on_other_lines.LINE_3 ?? 0})
               </p>
             </div>
           </section>
         ) : (
           <div className="card muted">
-            Trigger Incident 1 to inspect timestamped findings from all five mandatory subsystems.
+            Trigger <strong>1st Fault</strong> above to see live checks from all 5 factory departments.
           </div>
         )
       )}
@@ -551,9 +695,9 @@ export default function App() {
       {activeTab === "memory" && data && (
         <section className="grid-2">
           <div className="card" style={{ maxHeight: 320, overflowY: "auto" }}>
-            <h2 className="section-title"><Database size={13} /> Hindsight Operations (RETAIN / RECALL / REFLECT)</h2>
+            <h2 className="section-title"><Database size={13} /> Hindsight API Calls (RETAIN / RECALL / REFLECT)</h2>
             {data.hindsight_activity.length === 0 ? (
-              <p className="muted">No Hindsight operations logged yet.</p>
+              <p className="muted">No Hindsight calls logged yet.</p>
             ) : (
               [...data.hindsight_activity].reverse().map((entry, idx) => (
                 <div key={idx} className="metric-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
@@ -570,7 +714,7 @@ export default function App() {
           </div>
 
           <div className="card" style={{ maxHeight: 320, overflowY: "auto" }}>
-            <h2 className="section-title"><Layers size={13} /> Incident Learning Timeline</h2>
+            <h2 className="section-title"><Layers size={13} /> Incident History</h2>
             {data.incidents.length === 0 ? (
               <p className="muted">No incidents triggered yet.</p>
             ) : (
@@ -579,10 +723,10 @@ export default function App() {
                   <div style={{ display: "flex", width: "100%", justifyContent: "space-between" }}>
                     <strong style={{ fontSize: 12 }}>{rec.incident.incident_id} — {rec.incident.title}</strong>
                     <span className={`badge ${badgeClass(rec.reflection?.outcome_classification || "NOMINAL")}`}>
-                      {rec.recommendation.recommended_action}
+                      {ACTION_LABELS[rec.recommendation.recommended_action]}
                     </span>
                   </div>
-                  <div className="muted">{rec.outcome ? rec.outcome.delayed_summary : "Awaiting operator approval..."}</div>
+                  <div className="muted">{rec.outcome ? rec.outcome.delayed_summary : "Waiting for approval..."}</div>
                 </div>
               ))
             )}

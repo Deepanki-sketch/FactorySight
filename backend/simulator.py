@@ -46,7 +46,7 @@ class FactorySimulator:
         self.lines = {
             AssemblyLineId.LINE_1: AssemblyLineState(
                 line_id=AssemblyLineId.LINE_1,
-                name="Assembly Line 1 (Precision Spindle)",
+                name="Line 1 (Main Assembly)",
                 status=LineStatus.NOMINAL,
                 telemetry=SensorReading(
                     line_id=AssemblyLineId.LINE_1,
@@ -70,7 +70,7 @@ class FactorySimulator:
             ),
             AssemblyLineId.LINE_2: AssemblyLineState(
                 line_id=AssemblyLineId.LINE_2,
-                name="Assembly Line 2 (Modular Drive)",
+                name="Line 2 (Backup Line A)",
                 status=LineStatus.NOMINAL,
                 telemetry=SensorReading(
                     line_id=AssemblyLineId.LINE_2,
@@ -94,7 +94,7 @@ class FactorySimulator:
             ),
             AssemblyLineId.LINE_3: AssemblyLineState(
                 line_id=AssemblyLineId.LINE_3,
-                name="Assembly Line 3 (Adaptive Packaging)",
+                name="Line 3 (Backup Line B)",
                 status=LineStatus.NOMINAL,
                 telemetry=SensorReading(
                     line_id=AssemblyLineId.LINE_3,

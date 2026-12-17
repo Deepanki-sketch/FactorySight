@@ -188,11 +188,10 @@ class ExecutorAgent:
                 "target_speed_pct": 0.0,
                 "redistribute_to_lines": {"LINE_2": 50.0, "LINE_3": 50.0},
                 "rationale": (
-                    f"Hindsight recalled 3 critical precedents: (1) 70% derating caused delayed +3.3% scrap, "
-                    f"(2) 85% derating rebounded to 91.2C under vibration >6.5 mm/s, and (3) unbuffered Line 1 shutdown "
-                    f"dropped plant throughput to 240 UPH. Because Grade-A bearing {inv.required_part_id} is in stock "
-                    f"({inv.available_quantity} units) and Lines 2 & 3 hold {spare_total:.0f} UPH spare capacity, "
-                    f"FactorySight recommends isolating Line 1 and redistributing load 50/50 across Lines 2 & 3."
+                    f"Hindsight recalled 3 past lessons: (1) slowing to 70% caused 3.9% defective scrap 2 hours later, "
+                    f"(2) slowing to 85% overheated again to 91.2C, and (3) stopping Line 1 alone dropped factory output "
+                    f"to 240 units/hr. Since replacement bearings are in stock ({inv.available_quantity} left) and Lines 2 & 3 "
+                    f"have {spare_total:.0f} units/hr spare capacity, we stop Line 1 safely and shift its workload 50/50 to Lines 2 & 3."
                 ),
                 "confidence": 0.94,
                 "uncertainty_notes": [
@@ -255,9 +254,9 @@ class ExecutorAgent:
                 "target_speed_pct": 85.0,
                 "redistribute_to_lines": {},
                 "rationale": (
-                    f"Hindsight recalled Incident 1 where 70% speed derating cooled Line 1 but triggered a +3.3% delayed "
-                    f"scrap spike. Attempting 85% derating to balance thermal relief ({temp:.1f}C) against dwell-time "
-                    f"quality loss while keeping 342 UPH output."
+                    f"Hindsight recalled Incident 1 where slowing to 70% cooled Line 1 but caused a delayed 3.9% defect spike. "
+                    f"Trying 85% speed this time to keep heat down ({temp:.1f}C) without hurting product quality, "
+                    f"keeping total output at 342 units/hr."
                 ),
                 "confidence": 0.78,
                 "uncertainty_notes": [
@@ -276,9 +275,8 @@ class ExecutorAgent:
             "target_speed_pct": 70.0,
             "redistribute_to_lines": {},
             "rationale": (
-                f"Initial thermal drift ({temp:.1f}C, {vib:.2f} mm/s) on Line 1 with no prior defect memory in bank. "
-                f"Inventory confirms spare {inv.required_part_id} available if needed; Production Planning notes 70% "
-                f"derating preserves 324/360 UPH without halting line."
+                f"First-time overheating ({temp:.1f}C, {vib:.2f} mm/s vibration) on Line 1 with no past memory in Hindsight. "
+                f"Spare parts are in stock if needed; slowing Line 1 to 70% cools the machine while keeping 324/360 units/hr running."
             ),
             "confidence": 0.81,
             "uncertainty_notes": [
