@@ -13,7 +13,8 @@ export type ActionType =
   | "DERATE_70"
   | "DERATE_85"
   | "CONTROLLED_SHUTDOWN"
-  | "ISOLATE_AND_REDISTRIBUTE";
+  | "ISOLATE_AND_REDISTRIBUTE"
+  | "SAFE_HOLD";
 
 export interface SensorReading {
   line_id: AssemblyLineId;
@@ -143,6 +144,8 @@ export interface ExecutorRecommendation {
   confidence: number;
   uncertainty_notes: string[];
   recalled_memories: MemoryReference[];
+  hindsight_status?: string;
+  reflect_synthesis?: string | null;
   subsystem_bundle: SubsystemBundle;
   expected_outcome: {
     expected_temp_trend: string;
@@ -190,6 +193,7 @@ export interface ReflectorEvaluation {
   revised_lesson: string;
   lesson_applicability_conditions: string;
   retained_in_hindsight: boolean;
+  llm_provider?: string;
   reflect_synthesis?: string | null;
 }
 
@@ -222,6 +226,9 @@ export interface HindsightActivityEntry {
 export interface DashboardState {
   hindsight_mode: string;
   hindsight_bank_id: string;
+  simulate_outage?: boolean;
+  memory_bank_count?: number;
+  latest_reflect_synthesis?: string | null;
   groq_configured: boolean;
   groq_model: string;
   factory_state: FactoryStateSnapshot;

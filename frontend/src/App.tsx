@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<ActionType, string> = {
   DERATE_85: "Slow Line 1 to 85%",
   CONTROLLED_SHUTDOWN: "Stop Line 1 Safely",
   ISOLATE_AND_REDISTRIBUTE: "Stop Line 1 + Shift Work to Lines 2 & 3",
+  SAFE_HOLD: "Safety Hold (0% Speed)",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -47,6 +48,37 @@ const STATUS_LABELS: Record<string, string> = {
 function formatIncidentId(id?: string | null): string {
   if (!id) return "Incident";
   return id.replace(/^INC-0*/i, "Incident ").replace(/-/g, " ");
+}
+
+function formatProviderInfo(
+  provider?: string | null,
+  groqConfigured?: boolean
+): { text: string; badgeCls: string } {
+  if (provider && provider.startsWith("groq/")) {
+    return { text: `LLM: ${provider.slice(5)}`, badgeCls: "badge-nominal" };
+  }
+  if (provider === "deterministic-evaluator") {
+    return {
+      text: groqConfigured ? "Fallback: Deterministic Evaluator" : "Deterministic Evaluator",
+      badgeCls: groqConfigured ? "badge-warn" : "badge-neutral",
+    };
+  }
+  return {
+    text: groqConfigured ? "Fallback: Deterministic Engine" : "Deterministic Engine",
+    badgeCls: groqConfigured ? "badge-warn" : "badge-neutral",
+  };
+}
+
+async function readApiError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    if (typeof body?.detail === "string" && body.detail.trim()) {
+      return `${fallback} (HTTP ${res.status}): ${body.detail}`;
+    }
+  } catch {
+    // Non-JSON response body
+  }
+  return `${fallback} (HTTP ${res.status})`;
 }
 
 function badgeClass(status: string): string {
@@ -256,27 +288,39 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<"subsystems" | "memory">("subsystems");
   const [compareFocus, setCompareFocus] = useState<"split" | "stateless" | "hindsight">("split");
 
-  const fetchState = useCallback(async (retries = 4) => {
-    try {
-      const res = await fetch("/api/state");
-      if (!res.ok) throw new Error(`Backend HTTP ${res.status}`);
-      const json: DashboardState = await res.json();
-      setData(json);
-      setError(null);
-    } catch (err) {
-      if (retries > 0) {
-        setTimeout(() => {
-          fetchState(retries - 1);
-        }, 1200);
-        return;
-      }
-      setError(
-        err instanceof Error
-          ? `${err.message} — ensure backend is running on port 8000`
-          : "Failed to reach FactoryMind API"
-      );
+  const applyDashboardState = useCallback((json: DashboardState) => {
+    setData(json);
+    if (typeof json.simulate_outage === "boolean") {
+      setSimOutage(json.simulate_outage);
+    } else {
+      setSimOutage(json.hindsight_mode === "UNAVAILABLE");
     }
   }, []);
+
+  const fetchState = useCallback(
+    async (retries = 4) => {
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) throw new Error(await readApiError(res, "State sync failed"));
+        const json: DashboardState = await res.json();
+        applyDashboardState(json);
+        setError(null);
+      } catch (err) {
+        if (retries > 0) {
+          setTimeout(() => {
+            fetchState(retries - 1);
+          }, 1200);
+          return;
+        }
+        setError(
+          err instanceof Error
+            ? `${err.message} — ensure backend is running on port 8000`
+            : "Failed to reach FactoryMind API"
+        );
+      }
+    },
+    [applyDashboardState]
+  );
 
   useEffect(() => {
     fetchState();
@@ -344,9 +388,9 @@ export default function App() {
       const res = await fetch(`/api/scenario/step/${step}?inject_stale=${injectStale}`, {
         method: "POST",
       });
-      if (!res.ok) throw new Error(`Step ${step} failed (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(await readApiError(res, `Step ${step} failed`));
       const json = await res.json();
-      if (json.state) setData(json.state);
+      if (json.state) applyDashboardState(json.state);
       else await fetchState();
       if (injectStale) setInjectStale(false);
     } catch (err) {
@@ -361,9 +405,9 @@ export default function App() {
     setError(null);
     try {
       const res = await fetch("/api/scenario/seed", { method: "POST" });
-      if (!res.ok) throw new Error(`Seed failed (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(await readApiError(res, "Seed failed"));
       const json: DashboardState = await res.json();
-      setData(json);
+      applyDashboardState(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Seed error");
     } finally {
@@ -376,9 +420,9 @@ export default function App() {
     setError(null);
     try {
       const res = await fetch("/api/scenario/repeat", { method: "POST" });
-      if (!res.ok) throw new Error(`Repeat fault failed (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(await readApiError(res, "Repeat fault failed"));
       const json = await res.json();
-      if (json.state) setData(json.state);
+      if (json.state) applyDashboardState(json.state);
       else await fetchState();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Repeat fault error");
@@ -389,14 +433,16 @@ export default function App() {
 
   const handleApproval = async (incidentId: string, approved: boolean) => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch(`/api/incidents/${incidentId}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approved }),
       });
+      if (!res.ok) throw new Error(await readApiError(res, "Approval request failed"));
       const json = await res.json();
-      if (json.state) setData(json.state);
+      if (json.state) applyDashboardState(json.state);
       else await fetchState();
       if (injectStale) setInjectStale(false);
     } catch (err) {
@@ -408,28 +454,53 @@ export default function App() {
 
   const handleReset = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch("/api/reset", { method: "POST" });
+      if (!res.ok) throw new Error(await readApiError(res, "Shift reset failed"));
       const json: DashboardState = await res.json();
-      setData(json);
-      setSimOutage(false);
+      applyDashboardState(json);
       setInjectStale(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Reset failed");
+      setError(err instanceof Error ? err.message : "Shift reset failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMemoryReset = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/memory/reset", { method: "POST" });
+      if (!res.ok) throw new Error(await readApiError(res, "Memory bank reset failed"));
+      const json: DashboardState = await res.json();
+      applyDashboardState(json);
+      setInjectStale(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Memory bank reset failed");
     } finally {
       setLoading(false);
     }
   };
 
   const toggleOutage = async () => {
-    const next = !simOutage;
+    const prev = simOutage;
+    const next = !prev;
     setSimOutage(next);
-    await fetch("/api/hindsight/outage", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: next }),
-    });
-    await fetchState();
+    setError(null);
+    try {
+      const res = await fetch("/api/hindsight/outage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: next }),
+      });
+      if (!res.ok) throw new Error(await readApiError(res, "Outage toggle failed"));
+      await fetchState(0);
+    } catch (err) {
+      setSimOutage(prev);
+      setError(err instanceof Error ? err.message : "Failed to toggle Hindsight outage mode");
+    }
   };
 
   const latestRecord: IncidentRunRecord | undefined =
@@ -838,8 +909,9 @@ export default function App() {
                   className="btn"
                   disabled={loading}
                   onClick={handleReset}
+                  title="Reset factory telemetry for a new shift without deleting Hindsight memories"
                 >
-                  <RefreshCw size={13} /> Reset Plant
+                  <RefreshCw size={13} /> Reset Shift
                 </button>
               </div>
             </section>
@@ -876,6 +948,15 @@ export default function App() {
                   >
                     <Database size={13} /> Memory Outage: {simOutage ? "ON" : "OFF"}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={loading}
+                    onClick={handleMemoryReset}
+                    title="Explicitly wipe all persistent Hindsight Cloud & sandbox memories"
+                  >
+                    <Database size={13} /> Wipe Memory Bank
+                  </button>
                 </div>
               </section>
             )}
@@ -908,7 +989,7 @@ export default function App() {
                     disabled={loading}
                     onClick={() => handleApproval(pendingId, false)}
                   >
-                    Reject
+                    Reject (Safe Hold)
                   </button>
                 </div>
               </section>
@@ -1023,9 +1104,9 @@ export default function App() {
                     </span>
                   ) : (
                     <span className="badge badge-neutral">
-                      {retainedMemories.length === 0
+                      {(data?.memory_bank_count ?? retainedMemories.length) === 0 && retainedMemories.length === 0
                         ? "Empty bank — run 1st Fault to save Memory #1"
-                        : "Memories ready for next repeat fault"}
+                        : `${Math.max(retainedMemories.length, data?.memory_bank_count ?? 0)} persistent lessons ready`}
                     </span>
                   )}
                 </div>
@@ -1048,9 +1129,17 @@ export default function App() {
               ) : (
                 <div className="grid-3" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
                   {retainedMemories.map((rec, idx) => {
+                    const incId = rec.incident.incident_id;
+                    const recalledMatches = latestRecord?.recommendation.recalled_memories ?? [];
                     const wasRecalled =
-                      recalledIds.has(rec.incident.incident_id) ||
-                      (recalledCount > 0 && rec.incident.incident_id !== latestRecord?.incident.incident_id);
+                      recalledIds.has(incId) ||
+                      recalledMatches.some(
+                        (m) =>
+                          !m.incident_id &&
+                          `${m.summary} ${m.lesson || ""}`
+                            .toLowerCase()
+                            .includes(incId.toLowerCase())
+                      );
                     return (
                       <div
                         key={rec.incident.incident_id}
@@ -1102,16 +1191,55 @@ export default function App() {
                   </p>
 
                   <div className="pill-row" style={{ marginBottom: 12 }}>
-                    <span className={`badge ${latestRecord.recommendation.safety_validation.approved ? "badge-nominal" : "badge-warn"}`}>
-                      {latestRecord.recommendation.safety_validation.approved ? "Safety Validated" : "Awaiting / Interlocked"}
-                    </span>
+                    {(() => {
+                      const sv = latestRecord.recommendation.safety_validation;
+                      const badgeCls = sv.approved
+                        ? "badge-nominal"
+                        : sv.human_approved === false || sv.hard_limit_violations.length > 0
+                        ? "badge-crit"
+                        : "badge-warn";
+                      const label = sv.approved
+                        ? "Safety Validated"
+                        : sv.human_approved === false
+                        ? "Rejected -> Safe Hold"
+                        : sv.hard_limit_violations.length > 0
+                        ? "Safety Interlocked"
+                        : sv.requires_human_approval
+                        ? "Awaiting Operator Approval"
+                        : "Awaiting / Interlocked";
+                      return <span className={`badge ${badgeCls}`}>{label}</span>;
+                    })()}
                     <span className="badge badge-orange">
                       Recalled {latestRecord.recommendation.recalled_memories.length} memories
                     </span>
+                    {latestRecord.recommendation.hindsight_status === "UNAVAILABLE" && (
+                      <span className="badge badge-crit">Hindsight Unavailable</span>
+                    )}
+                    {(() => {
+                      const pInfo = formatProviderInfo(
+                        latestRecord.recommendation.llm_provider,
+                        data?.groq_configured
+                      );
+                      return <span className={`badge ${pInfo.badgeCls}`}>{pInfo.text}</span>;
+                    })()}
                     <span className="badge badge-neutral mono">
                       Confidence {(latestRecord.recommendation.confidence * 100).toFixed(0)}%
                     </span>
                   </div>
+
+                  {latestRecord.recommendation.reflect_synthesis && (
+                    <div
+                      className="panel-elevated"
+                      style={{ borderLeft: "3px solid var(--accent-orange)", marginBottom: 12, padding: "10px 12px" }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--accent-orange)", marginBottom: 4 }}>
+                        Hindsight Reflect Synthesis Incorporated
+                      </div>
+                      <div className="text-muted" style={{ fontSize: 12.5 }}>
+                        {latestRecord.recommendation.reflect_synthesis}
+                      </div>
+                    </div>
+                  )}
 
                   {latestRecord.recommendation.uncertainty_notes.length > 0 && (
                     <div
@@ -1173,6 +1301,13 @@ export default function App() {
                         <span className="badge badge-orange">
                           Retained in Hindsight: {String(latestRecord.reflection.retained_in_hindsight)}
                         </span>
+                        {(() => {
+                          const rInfo = formatProviderInfo(
+                            latestRecord.reflection.llm_provider,
+                            data?.groq_configured
+                          );
+                          return <span className={`badge ${rInfo.badgeCls}`}>{rInfo.text}</span>;
+                        })()}
                       </div>
 
                       <div className="panel-elevated" style={{ padding: "12px 14px" }}>
@@ -1256,8 +1391,17 @@ export default function App() {
                 >
                   {compareFocus !== "hindsight" && (
                     <div className="compare-panel compare-stateless">
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                        <h3 style={{ fontSize: 14 }}>Without Memory (Stateless AI)</h3>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <h3 style={{ fontSize: 14 }}>Without Memory (Stateless AI)</h3>
+                          {(() => {
+                            const sInfo = formatProviderInfo(
+                              latestRecord.stateless_comparison.llm_provider,
+                              data?.groq_configured
+                            );
+                            return <span className={`badge ${sInfo.badgeCls}`}>{sInfo.text}</span>;
+                          })()}
+                        </div>
                         <span className="badge badge-crit">
                           {ACTION_LABELS[latestRecord.stateless_comparison.recommended_action]}
                         </span>
@@ -1270,10 +1414,31 @@ export default function App() {
 
                   {compareFocus !== "stateless" && (
                     <div className="compare-panel compare-hindsight">
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                        <h3 style={{ fontSize: 14 }}>
-                          FactorySight ({latestRecord.recommendation.recalled_memories.length} Hindsight Memories)
-                        </h3>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <h3 style={{ fontSize: 14 }}>
+                            FactorySight ({latestRecord.recommendation.recalled_memories.length} Hindsight Memories)
+                          </h3>
+                          {(() => {
+                            const mInfo = formatProviderInfo(
+                              latestRecord.recommendation.llm_provider,
+                              data?.groq_configured
+                            );
+                            const isFallback = mInfo.badgeCls === "badge-warn";
+                            return (
+                              <span
+                                className={`badge ${mInfo.badgeCls}`}
+                                style={{
+                                  color: isFallback ? "#6e4706" : "#172A38",
+                                  borderColor: isFallback ? "#b7791f" : "#394B56",
+                                  background: isFallback ? "rgba(217, 164, 65, 0.22)" : "rgba(23, 42, 56, 0.08)",
+                                }}
+                              >
+                                {mInfo.text}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <span className="badge badge-nominal" style={{ background: "#172A38", color: "#EAE6DC", borderColor: "#172A38" }}>
                           {ACTION_LABELS[latestRecord.recommendation.recommended_action]}
                         </span>

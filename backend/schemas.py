@@ -35,6 +35,7 @@ class ActionType(str, Enum):
     DERATE_85 = "DERATE_85"
     CONTROLLED_SHUTDOWN = "CONTROLLED_SHUTDOWN"
     ISOLATE_AND_REDISTRIBUTE = "ISOLATE_AND_REDISTRIBUTE"
+    SAFE_HOLD = "SAFE_HOLD"
 
 
 class EvidenceStatus(str, Enum):
@@ -237,6 +238,8 @@ class ExecutorRecommendation(BaseModel):
     confidence: float
     uncertainty_notes: List[str] = Field(default_factory=list)
     recalled_memories: List[MemoryReference] = Field(default_factory=list)
+    hindsight_status: str = "LOCAL_SANDBOX_FALLBACK"
+    reflect_synthesis: Optional[str] = None
     subsystem_bundle: SubsystemBundle
     expected_outcome: ExpectedOutcome
     safety_validation: SafetyValidationResult
@@ -273,6 +276,7 @@ class ReflectorEvaluation(BaseModel):
     revised_lesson: str
     lesson_applicability_conditions: str
     retained_in_hindsight: bool
+    llm_provider: str = "deterministic-evaluator"
     reflect_synthesis: Optional[str] = None
 
 

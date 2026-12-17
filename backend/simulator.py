@@ -144,7 +144,12 @@ class FactorySimulator:
         if line.telemetry.vibration_mms is not None:
             line.vibration_history = (line.vibration_history + [round(line.telemetry.vibration_mms, 2)])[-8:]
 
-    def inject_scenario_incident(self, step: int, inject_stale: bool = False) -> IncidentInput:
+    def inject_scenario_incident(
+        self,
+        step: int,
+        inject_stale: bool = False,
+        incident_id_override: Optional[str] = None,
+    ) -> IncidentInput:
         """Advance simulator to the requested scenario step (1..4) and return the generated incident."""
         self.tick += 1
         self.scenario_step = step
@@ -179,7 +184,7 @@ class FactorySimulator:
             l1.defect_rate_pct = 0.7
             l1.scrap_units_last_hour = 1
             return IncidentInput(
-                incident_id="Incident-1",
+                incident_id=incident_id_override or "Incident-1",
                 line_id=AssemblyLineId.LINE_1,
                 shift="SHIFT_A",
                 title="Thermal Drift on Assembly Line 1",
@@ -198,7 +203,7 @@ class FactorySimulator:
             l1.defect_rate_pct = 0.9
             l1.scrap_units_last_hour = 2
             return IncidentInput(
-                incident_id="Incident-2",
+                incident_id=incident_id_override or "Incident-2",
                 line_id=AssemblyLineId.LINE_1,
                 shift="SHIFT_B",
                 title="Recurring Thermal & Vibration Surge on Line 1",
@@ -217,7 +222,7 @@ class FactorySimulator:
             l1.defect_rate_pct = 1.8
             l1.scrap_units_last_hour = 4
             return IncidentInput(
-                incident_id="Incident-3",
+                incident_id=incident_id_override or "Incident-3",
                 line_id=AssemblyLineId.LINE_1,
                 shift="SHIFT_B",
                 title="Escalating Bearing Thermal & Vibration Fault on Line 1",
@@ -236,7 +241,7 @@ class FactorySimulator:
         l1.defect_rate_pct = 1.4
         l1.scrap_units_last_hour = 3
         return IncidentInput(
-            incident_id=f"Incident-{step}",
+            incident_id=incident_id_override or f"Incident-{step}",
             line_id=AssemblyLineId.LINE_1,
             shift="SHIFT_C",
             title="New High-Load Thermal/Vibration Escalation on Line 1",
@@ -333,22 +338,38 @@ class FactorySimulator:
             l1.throughput_uph = 0.0
             l1.defect_rate_pct = 0.0
             l1.scrap_units_last_hour = 0
-            l1.telemetry.bearing_wear_index = 0.08
-            l1.telemetry.active_component_lot = "LOT-TIS-2026-A9"
             self._push_history(l1)
 
-            part_msg = self.inventory.consume_part(
-                "BRG-PRO-442",
-                f"{incident.incident_id}: Replaced failed LOT-HYD-2026-B4 bearing on LINE_1.",
-            )
-            self.inventory.flag_batch_issue(
-                "LOT-HYD-2026-B4",
-                "Early thermal/vibration wear confirmed on LOT-HYD-2026-B4 during LINE_1 shutdown.",
-            )
-            self.maintenance.record_maintenance_action(
-                f"{incident.incident_id}: Controlled shutdown + replaced spindle bearing with BRG-PRO-442.",
-                confirmed_fault="Confirmed inner-race spalling on bearing batch LOT-HYD-2026-B4.",
-            )
+            has_stock = self.inventory.stock.get("BRG-PRO-442", {}).get("quantity", 0) > 0
+            if has_stock:
+                l1.telemetry.bearing_wear_index = 0.08
+                l1.telemetry.active_component_lot = "LOT-TIS-2026-A9"
+                part_msg = self.inventory.consume_part(
+                    "BRG-PRO-442",
+                    f"{incident.incident_id}: Replaced failed LOT-HYD-2026-B4 bearing on LINE_1.",
+                )
+                self.inventory.flag_batch_issue(
+                    "LOT-HYD-2026-B4",
+                    "Early thermal/vibration wear confirmed on LOT-HYD-2026-B4 during LINE_1 shutdown.",
+                )
+                self.maintenance.record_maintenance_action(
+                    f"{incident.incident_id}: Controlled shutdown + replaced spindle bearing with BRG-PRO-442.",
+                    confirmed_fault="Confirmed inner-race spalling on bearing batch LOT-HYD-2026-B4.",
+                )
+                parts_consumed = ["Grade-A Bearing (1 unit)", part_msg]
+                diag = "Confirmed worn bearing (Batch B4); swapped in a Grade-A bearing."
+                inv_obs = part_msg
+                maint_obs = "Confirmed bearing fault & completed repair"
+            else:
+                self.maintenance.record_maintenance_action(
+                    f"{incident.incident_id}: Controlled shutdown completed; BRG-PRO-442 out of stock (qty=0), repair deferred.",
+                    confirmed_fault=None,
+                )
+                parts_consumed = []
+                diag = "Line 1 stopped safely, but bearing swap deferred: BRG-PRO-442 out of stock (qty=0)."
+                inv_obs = "BRG-PRO-442 out of stock (qty=0); urgent restock required."
+                maint_obs = "Inspection stop completed; repair blocked pending spare bearing restock"
+
             return OutcomeSnapshot(
                 incident_id=incident.incident_id,
                 action_applied=action,
@@ -359,13 +380,13 @@ class FactorySimulator:
                 post_total_throughput_uph=240.0,
                 post_scrap_rate_pct=0.33,
                 downtime_minutes=45,
-                maintenance_diagnosis="Confirmed worn bearing (Batch B4); swapped in a Grade-A bearing.",
-                parts_consumed=["Grade-A Bearing (1 unit)", part_msg],
+                maintenance_diagnosis=diag,
+                parts_consumed=parts_consumed,
                 post_subsystem_observations={
                     "Machine Monitoring": "Line 1 safely cooled to 42.0C",
-                    "Predictive Maintenance": "Confirmed bearing fault & completed repair",
+                    "Predictive Maintenance": maint_obs,
                     "Quality Control": "Zero defective units on Line 1",
-                    "Inventory Management": part_msg,
+                    "Inventory Management": inv_obs,
                     "Production Planning": "Heavy output drop (240/360 units/hr) because Lines 2 & 3 stayed at 100%",
                 },
             )
@@ -379,7 +400,6 @@ class FactorySimulator:
             l1.throughput_uph = 0.0
             l1.defect_rate_pct = 0.0
             l1.scrap_units_last_hour = 0
-            l1.telemetry.bearing_wear_index = 0.05
             self._push_history(l1)
 
             share_l2 = (redistribute_to_lines or {}).get("LINE_2", 50.0)
@@ -403,14 +423,36 @@ class FactorySimulator:
             l3.defect_rate_pct = 0.6
             self._push_history(l3)
 
-            part_msg = self.inventory.consume_part(
-                "BRG-PRO-442",
-                f"{incident.incident_id}: Preventive bearing swap during coordinated Line 1 isolation.",
-            )
-            self.maintenance.record_maintenance_action(
-                f"{incident.incident_id}: Isolated Line 1 while balancing load to Lines 2 & 3.",
-                confirmed_fault="Confirmed lubrication seal fatigue caught early before severe spalling.",
-            )
+            has_stock = self.inventory.stock.get("BRG-PRO-442", {}).get("quantity", 0) > 0
+            if has_stock:
+                l1.telemetry.bearing_wear_index = 0.05
+                l1.telemetry.active_component_lot = "LOT-TIS-2026-A9"
+                part_msg = self.inventory.consume_part(
+                    "BRG-PRO-442",
+                    f"{incident.incident_id}: Preventive bearing swap during coordinated Line 1 isolation.",
+                )
+                self.inventory.flag_batch_issue(
+                    "LOT-HYD-2026-B4",
+                    f"{incident.incident_id}: Early wear/seal fatigue confirmed on LOT-HYD-2026-B4 during LINE_1 isolation.",
+                )
+                self.maintenance.record_maintenance_action(
+                    f"{incident.incident_id}: Isolated Line 1 while balancing load to Lines 2 & 3.",
+                    confirmed_fault="Confirmed lubrication seal fatigue caught early before severe spalling.",
+                )
+                parts_consumed = ["Grade-A Bearing (1 unit)", part_msg]
+                diag = "Early bearing swap on Line 1 without halting total factory output."
+                inv_obs = part_msg
+                maint_obs = "Proactive Line 1 repair finished in 20 min"
+            else:
+                self.maintenance.record_maintenance_action(
+                    f"{incident.incident_id}: Isolated Line 1 and balanced load; BRG-PRO-442 out of stock (qty=0).",
+                    confirmed_fault=None,
+                )
+                parts_consumed = []
+                diag = "Line 1 isolated safely while Lines 2 & 3 absorbed load; bearing swap deferred (BRG-PRO-442 out of stock)."
+                inv_obs = "BRG-PRO-442 out of stock (qty=0); Line 1 held pending spare restock."
+                maint_obs = "Line 1 isolated; bearing replacement waiting on spare inventory"
+
             return OutcomeSnapshot(
                 incident_id=incident.incident_id,
                 action_applied=action,
@@ -421,16 +463,19 @@ class FactorySimulator:
                 post_total_throughput_uph=330.0,
                 post_scrap_rate_pct=0.40,
                 downtime_minutes=20,
-                maintenance_diagnosis="Early bearing swap on Line 1 without halting total factory output.",
-                parts_consumed=["Grade-A Bearing (1 unit)", part_msg],
+                maintenance_diagnosis=diag,
+                parts_consumed=parts_consumed,
                 post_subsystem_observations={
                     "Machine Monitoring": "Line 1 cooled (41.5C); Lines 2 & 3 stable under extra load",
-                    "Predictive Maintenance": "Proactive Line 1 repair finished in 20 min",
+                    "Predictive Maintenance": maint_obs,
                     "Quality Control": "Factory scrap held low at 0.40%",
-                    "Inventory Management": part_msg,
+                    "Inventory Management": inv_obs,
                     "Production Planning": "330/360 units/hr achieved (92% capacity) — customer orders protected",
                 },
             )
+
+        if action == ActionType.SAFE_HOLD:
+            return self.apply_safe_hold(incident, ActionType.SAFE_HOLD)
 
         # MAINTAIN
         l1.status = LineStatus.CRITICAL
@@ -450,4 +495,53 @@ class FactorySimulator:
             maintenance_diagnosis="Unmitigated mechanical wear escalation.",
             parts_consumed=[],
             safety_violation_occurred=(l1.telemetry.temperature_c or 0) >= 92.0,
+        )
+
+    def apply_safe_hold(
+        self,
+        incident: IncidentInput,
+        rejected_action: ActionType,
+    ) -> OutcomeSnapshot:
+        """Engage a safe zero-speed inspection hold when an operator rejects a high-impact recommendation."""
+        self.tick += 1
+        l1 = self.lines[AssemblyLineId.LINE_1]
+        l2 = self.lines[AssemblyLineId.LINE_2]
+        l3 = self.lines[AssemblyLineId.LINE_3]
+
+        l1.status = LineStatus.SHUTDOWN
+        l1.telemetry.speed_pct = 0.0
+        l1.telemetry.load_share_pct = 0.0
+        l1.telemetry.temperature_c = 46.0
+        l1.telemetry.vibration_mms = 0.2
+        l1.throughput_uph = 0.0
+        l1.defect_rate_pct = 0.0
+        l1.scrap_units_last_hour = 0
+        self._push_history(l1)
+
+        total_uph = round(l1.throughput_uph + l2.throughput_uph + l3.throughput_uph, 1)
+        avg_scrap = round((l1.defect_rate_pct + l2.defect_rate_pct + l3.defect_rate_pct) / 3.0, 2)
+
+        return OutcomeSnapshot(
+            incident_id=incident.incident_id,
+            action_applied=ActionType.SAFE_HOLD,
+            immediate_summary=(
+                f"Operator rejected {rejected_action.value}; Line 1 placed on Safety Hold (0% speed) for manual inspection."
+            ),
+            delayed_summary=(
+                f"Line 1 cooled safely to 46.0C without unauthorized redistribution; plant held at {total_uph:.0f}/360 units/hr."
+            ),
+            post_line1_temp_c=46.0,
+            post_line1_vibration_mms=0.2,
+            post_total_throughput_uph=total_uph,
+            post_scrap_rate_pct=avg_scrap,
+            downtime_minutes=30,
+            maintenance_diagnosis="Awaiting manual operator inspection prior to restart or repair.",
+            parts_consumed=[],
+            post_subsystem_observations={
+                "Machine Monitoring": "Line 1 held safely at 46.0C / 0.2 mm/s",
+                "Predictive Maintenance": "Manual inspection hold active; no automated swap executed",
+                "Quality Control": "Line 1 scrap halted at 0.0%",
+                "Inventory Management": "No parts consumed during hold",
+                "Production Planning": f"Output at {total_uph:.0f}/360 units/hr with Lines 2 & 3 at nominal",
+            },
         )

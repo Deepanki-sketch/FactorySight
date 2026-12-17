@@ -82,6 +82,7 @@ class ExecutorAgent:
         bundle: SubsystemBundle,
         recalled_memories: List[MemoryReference],
         stateless: bool,
+        reflect_synthesis: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Call Groq LLM with strict JSON validation, bounded retries, and safe fallback."""
         if self._groq_client is None:
@@ -96,10 +97,10 @@ class ExecutorAgent:
             "expected_temp_trend (string), expected_throughput_uph (number), expected_scrap_rate_pct (number), "
             "expected_downtime_minutes (int), key_risks (list of strings). "
             "Rules: (1) If machine_monitoring.data_missing is true, choose CONTROLLED_SHUTDOWN for sensor inspection. "
-            "(2) Do NOT repeat DERATE_70 if recalled_memories mentions 70% or DERATE_70 caused scrap/defects — try DERATE_85 if temp < 89C and no 85% failure is in memory. "
-            "(3) Do NOT choose ISOLATE_AND_REDISTRIBUTE unless recalled_memories shows prior derating AND unbuffered shutdown output loss/penalties (e.g., 240 units/hr or shutdown). "
-            "(4) For an initial thermal drift (<88.5C) with no recalled derating failures, choose DERATE_70. "
-            "(5) Compare current readings with recalled Hindsight lessons; never fabricate memories."
+            "(2) Compare recalled_memories and hindsight_reflect_synthesis carefully before choosing speed changes; do not repeat an action whose recalled outcome caused delayed scrap or thermal rebound. "
+            "(3) If temperature >= 90.0C or vibration >= 7.5 mm/s without prior unbuffered shutdown precedents, choose CONTROLLED_SHUTDOWN. "
+            "(4) Choose ISOLATE_AND_REDISTRIBUTE only when recalled memories/synthesis show prior derating failed AND prior unbuffered shutdown dropped output while healthy backup lines have spare capacity. "
+            "(5) Never fabricate memories or violate hard safety limits."
         )
         user_payload = {
             "mode": "STATELESS_BASELINE" if stateless else "MEMORY_ENABLED",
@@ -112,6 +113,7 @@ class ExecutorAgent:
                 "production_planning": bundle.production_planning.model_dump(),
             },
             "recalled_memories": [m.model_dump() for m in recalled_memories],
+            "hindsight_reflect_synthesis": reflect_synthesis if not stateless else None,
         }
 
         for _attempt in range(settings.llm_max_retries + 1):
@@ -141,6 +143,7 @@ class ExecutorAgent:
         bundle: SubsystemBundle,
         recalled_memories: List[MemoryReference],
         stateless: bool,
+        reflect_synthesis: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Reliable consequence-aware reasoning engine used when Groq is unconfigured or fails."""
         mon = bundle.machine_monitoring
@@ -171,18 +174,27 @@ class ExecutorAgent:
                 "key_risks": ["Unverified sensor channel state"],
             }
 
+        synthesis_text = "" if stateless else (reflect_synthesis or "")
         lessons_text = " ".join(
-            f"{m.summary} {m.lesson or ''}" for m in recalled_memories
+            [f"{m.summary} {m.lesson or ''}" for m in recalled_memories] + [synthesis_text]
         ).lower()
 
-        has_70_scrap_lesson = "70%" in lessons_text and ("scrap" in lessons_text or "defect" in lessons_text)
-        has_85_rebound_lesson = "85%" in lessons_text and ("rebound" in lessons_text or "91" in lessons_text or "insufficient" in lessons_text)
-        has_shutdown_delay_lesson = ("shutdown" in lessons_text or "240" in lessons_text) and ("redistribut" in lessons_text or "line 2" in lessons_text or "unbuffered" in lessons_text)
+        has_70_scrap_lesson = ("70%" in lessons_text or "derate_70" in lessons_text) and (
+            "scrap" in lessons_text or "defect" in lessons_text
+        )
+        has_85_rebound_lesson = ("85%" in lessons_text or "derate_85" in lessons_text) and (
+            "rebound" in lessons_text or "91" in lessons_text or "insufficient" in lessons_text or "failed" in lessons_text
+        )
+        has_shutdown_delay_lesson = (
+            "shutdown" in lessons_text or "240" in lessons_text
+        ) and (
+            "redistribut" in lessons_text or "line 2" in lessons_text or "unbuffered" in lessons_text or "spare" in lessons_text
+        )
 
         spare_total = sum(plan.spare_capacity_on_other_lines.values())
 
-        # Incident 4+ with accumulated Hindsight lessons -> ISOLATE_AND_REDISTRIBUTE
-        if (not stateless) and has_85_rebound_lesson and has_shutdown_delay_lesson and spare_total >= 70.0:
+        # Subsequent comparable surge with accumulated Hindsight lessons + synthesis -> ISOLATE_AND_REDISTRIBUTE
+        if (not stateless) and has_85_rebound_lesson and has_shutdown_delay_lesson and spare_total >= 70.0 and inv.available_quantity > 0:
             return {
                 "recommended_action": ActionType.ISOLATE_AND_REDISTRIBUTE,
                 "target_speed_pct": 0.0,
@@ -202,6 +214,27 @@ class ExecutorAgent:
                 "expected_scrap_rate_pct": 0.4,
                 "expected_downtime_minutes": 20,
                 "key_risks": ["Slight thermal elevation on Lines 2 & 3; monitored continuously"],
+            }
+
+        # Zero spare inventory with prior derating failures -> controlled stop with repair deferred
+        if (not stateless) and has_85_rebound_lesson and inv.available_quantity <= 0:
+            return {
+                "recommended_action": ActionType.CONTROLLED_SHUTDOWN,
+                "target_speed_pct": 0.0,
+                "redistribute_to_lines": {},
+                "rationale": (
+                    f"Hindsight recalled prior derating failures on {incident.line_id.value}, but {inv.required_part_id} "
+                    f"inventory is exhausted (0 available). Stopping Line 1 safely with bearing replacement deferred until restock."
+                ),
+                "confidence": 0.86,
+                "uncertainty_notes": [
+                    f"Zero stock for {inv.required_part_id} ({inv.batch_lot_id}); automated repair deferred pending spare delivery."
+                ],
+                "expected_temp_trend": "COOLING_TO_AMBIENT",
+                "expected_throughput_uph": 240.0,
+                "expected_scrap_rate_pct": 0.35,
+                "expected_downtime_minutes": 45,
+                "key_risks": ["Repair deferred due to zero spare bearing stock"],
             }
 
         # Critical readings (Incident 3 or stateless severe spike)
@@ -269,19 +302,27 @@ class ExecutorAgent:
                 "key_risks": ["Thermal rebound if mechanical bearing friction exceeds 85% cooling margin"],
             }
 
-        # Incident 1 / initial moderate anomaly -> 70% speed derating
+        # Initial / moderate anomaly fallback -> 70% speed derating
+        stock_note = (
+            f"{inv.required_part_id} inventory is currently exhausted (0 in stock)"
+            if inv.available_quantity <= 0
+            else f"{inv.available_quantity} spare {inv.required_part_id} units available"
+        )
+        uncertainties = [
+            "Post-action QC monitoring required to detect any delayed speed-related defect shifts."
+        ]
+        if inv.available_quantity <= 0:
+            uncertainties.append(f"No spare {inv.required_part_id} bearings in stock if mechanical wear requires replacement.")
         return {
             "recommended_action": ActionType.DERATE_70,
             "target_speed_pct": 70.0,
             "redistribute_to_lines": {},
             "rationale": (
-                f"First-time overheating ({temp:.1f}C, {vib:.2f} mm/s vibration) on Line 1 with no past memory in Hindsight. "
-                f"Spare parts are in stock if needed; slowing Line 1 to 70% cools the machine while keeping 324/360 units/hr running."
+                f"Thermal drift ({temp:.1f}C, {vib:.2f} mm/s vibration) on {incident.line_id.value} with {len(recalled_memories)} recalled precedents. "
+                f"Inventory status: {stock_note}; slowing {incident.line_id.value} to 70% cools the machine while keeping 324/360 units/hr running."
             ),
             "confidence": 0.81,
-            "uncertainty_notes": [
-                "Post-action QC monitoring required to detect any delayed speed-related defect shifts."
-            ],
+            "uncertainty_notes": uncertainties,
             "expected_temp_trend": "COOLING_TO_78C",
             "expected_throughput_uph": 324.0,
             "expected_scrap_rate_pct": 0.8,
@@ -300,24 +341,7 @@ class ExecutorAgent:
             {"agent": "Executor", "step": f"Received incident {incident.incident_id}: {incident.title}"}
         ]
 
-        # 1. Recall Hindsight (unless stateless baseline)
-        recalled: List[MemoryReference] = []
-        if stateless:
-            trace.append({"agent": "Hindsight", "step": "SKIPPED (Stateless Baseline evaluation mode)"})
-        else:
-            query = (
-                f"{incident.line_id.value} {incident.title} {incident.description} "
-                f"bearing temperature vibration derate 70% 85% shutdown load redistribution quality scrap"
-            )
-            recalled, mode = self.hindsight.recall(query=query, incident_id=incident.incident_id)
-            trace.append(
-                {
-                    "agent": "Hindsight",
-                    "step": f"RECALL ({mode}): retrieved {len(recalled)} relevant experiences",
-                }
-            )
-
-        # 2. Orchestrate all 5 mandatory subsystems
+        # 1. Orchestrate all 5 mandatory subsystems first so memory queries reflect live symptoms
         bundle = self._gather_subsystems(factory_state, incident.line_id)
         trace.extend(
             [
@@ -329,14 +353,54 @@ class ExecutorAgent:
             ]
         )
 
+        # 2. Recall Hindsight memories and incorporate reflect_synthesis (unless stateless baseline)
+        recalled: List[MemoryReference] = []
+        reflect_synthesis: Optional[str] = None
+        hindsight_status = "SKIPPED" if stateless else self.hindsight.active_mode_label()
+        if stateless:
+            trace.append({"agent": "Hindsight", "step": "SKIPPED (Stateless Baseline evaluation mode)"})
+        else:
+            faults_text = " ".join(bundle.predictive_maintenance.suspected_faults[:2])
+            anom_text = " ".join(bundle.machine_monitoring.anomalies_detected[:2])
+            query = (
+                f"{incident.line_id.value} {incident.title} {incident.description} "
+                f"severity={bundle.machine_monitoring.severity} lot={bundle.inventory_management.batch_lot_id} "
+                f"{faults_text} {anom_text}"
+            ).strip()
+            recalled, mode = self.hindsight.recall(query=query, incident_id=incident.incident_id)
+            hindsight_status = mode
+            trace.append(
+                {
+                    "agent": "Hindsight",
+                    "step": f"RECALL ({mode}): retrieved {len(recalled)} relevant experiences",
+                }
+            )
+            reflect_synthesis = self.hindsight.latest_synthesis
+            if reflect_synthesis is None and recalled and mode != "UNAVAILABLE":
+                reflect_synthesis, _ = self.hindsight.reflect(
+                    query=f"What operational strategy applies to {incident.line_id.value} for {incident.title}?",
+                    incident_id=incident.incident_id,
+                )
+            if reflect_synthesis and mode != "UNAVAILABLE":
+                trace.append(
+                    {
+                        "agent": "Hindsight",
+                        "step": f"REFLECT synthesis incorporated into Executor context ({len(reflect_synthesis)} chars)",
+                    }
+                )
+            elif mode == "UNAVAILABLE":
+                reflect_synthesis = None
+
         # 3. Reason (Groq if configured, else deterministic consequence-aware engine)
         llm_provider = "deterministic-engine"
-        decision = self._try_groq_reasoning(incident, bundle, recalled, stateless)
+        decision = self._try_groq_reasoning(
+            incident, bundle, recalled, stateless, reflect_synthesis=reflect_synthesis
+        )
         if decision is not None:
             llm_provider = f"groq/{settings.groq_model}"
         else:
             decision = self._deterministic_decision(
-                incident, factory_state, bundle, recalled, stateless
+                incident, factory_state, bundle, recalled, stateless, reflect_synthesis=reflect_synthesis
             )
 
         action: ActionType = decision["recommended_action"]
@@ -389,6 +453,17 @@ class ExecutorAgent:
             key_risks=list(decision.get("key_risks", [])),
         )
 
+        confidence = float(decision.get("confidence", 0.75))
+        uncertainty_notes = list(decision.get("uncertainty_notes", []))
+        if not stateless and hindsight_status == "UNAVAILABLE":
+            confidence = min(confidence, 0.58)
+            outage_note = (
+                "Hindsight memory service UNAVAILABLE; zero historical memories retrieved — "
+                "recommendation relies strictly on current telemetry and hard safety interlocks."
+            )
+            if outage_note not in uncertainty_notes:
+                uncertainty_notes.insert(0, outage_note)
+
         return ExecutorRecommendation(
             incident_id=incident.incident_id,
             mode="STATELESS_BASELINE" if stateless else "MEMORY_ENABLED",
@@ -397,9 +472,11 @@ class ExecutorAgent:
             target_speed_pct=target_speed,
             redistribute_to_lines=redistribute,
             rationale=str(decision.get("rationale", "")),
-            confidence=float(decision.get("confidence", 0.75)),
-            uncertainty_notes=list(decision.get("uncertainty_notes", [])),
+            confidence=confidence,
+            uncertainty_notes=uncertainty_notes,
             recalled_memories=recalled,
+            hindsight_status=hindsight_status,
+            reflect_synthesis=reflect_synthesis,
             subsystem_bundle=bundle,
             expected_outcome=expected,
             safety_validation=validation,

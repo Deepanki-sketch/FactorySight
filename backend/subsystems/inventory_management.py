@@ -64,9 +64,17 @@ class InventoryManagementSubsystem:
     ) -> InventoryManagementOutput:
         tel = factory_state.lines[line_id].telemetry
         active_lot = tel.active_component_lot
-        # Recommend Grade-A substitute if LOT-HYD-2026-B4 already has wear notes
+        # Use Grade-A BRG-PRO-442 consistently once wear develops, LOT-HYD-2026-B4 is flagged, or line already upgraded
         primary = self.stock["BRG-HYD-440"]
-        use_substitute = any("early" in n.lower() or "wear" in n.lower() for n in primary["reliability_notes"])
+        use_substitute = (
+            active_lot == "LOT-TIS-2026-A9"
+            or tel.bearing_wear_index >= 0.55
+            or any(
+                k in n.lower()
+                for n in primary["reliability_notes"]
+                for k in ("early", "wear", "fatigue")
+            )
+        )
         part_id = "BRG-PRO-442" if use_substitute else "BRG-HYD-440"
         item = self.stock[part_id]
 

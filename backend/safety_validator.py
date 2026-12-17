@@ -44,14 +44,14 @@ class ActionValidator:
         temp = line_state.telemetry.temperature_c
         vib = line_state.telemetry.vibration_mms
 
-        # 1. Stale or missing sensor check blocks unsafe continuation
+        # 1. Stale or missing sensor check blocks blind continuation or derating
         if line_state.telemetry.stale or temp is None or vib is None:
-            if action == ActionType.MAINTAIN:
+            if action in {ActionType.MAINTAIN, ActionType.DERATE_70, ActionType.DERATE_85}:
                 violations.append(
-                    "Cannot MAINTAIN full operation when telemetry is missing or stale; diagnostic hold required."
+                    f"Cannot execute {action.value} when telemetry is missing or stale; controlled shutdown / diagnostic hold required."
                 )
             else:
-                notes.append("Sensor data flagged stale/missing; conservative action enforced.")
+                notes.append("Sensor data flagged stale/missing; conservative hold/shutdown enforced.")
 
         # 2. Hard thermal / vibration interlock: prohibit MAINTAIN or high-speed derating above critical threshold
         if temp is not None and temp >= SafetyLimits.CRITICAL_TEMP_C:
@@ -100,10 +100,14 @@ class ActionValidator:
                 f"Policy gate: {action.value} is a high-impact intervention requiring operator approval."
             )
 
-        approved = len(violations) == 0
         if requires_human and human_approved is False:
-            approved = False
             violations.append("Operator rejected high-impact intervention.")
+        elif requires_human and human_approved is None:
+            notes.append("Awaiting explicit operator approval before execution.")
+
+        approved = (len(violations) == 0) and (
+            (not requires_human) or (human_approved is True)
+        )
 
         return SafetyValidationResult(
             approved=approved,
