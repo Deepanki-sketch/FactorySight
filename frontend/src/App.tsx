@@ -129,6 +129,7 @@ export default function App() {
       const json = await res.json();
       if (json.state) setData(json.state);
       else await fetchState();
+      if (injectStale) setInjectStale(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scenario error");
     } finally {
@@ -147,6 +148,7 @@ export default function App() {
       const json = await res.json();
       if (json.state) setData(json.state);
       else await fetchState();
+      if (injectStale) setInjectStale(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed");
     } finally {
@@ -182,6 +184,9 @@ export default function App() {
 
   const latestRecord: IncidentRunRecord | undefined =
     data?.incidents[data.incidents.length - 1];
+  const latestHindsightError = data?.hindsight_activity
+    ? [...data.hindsight_activity].reverse().find((e) => e.operation === "ERROR")
+    : undefined;
   const pendingId = data?.factory_state.pending_approval_incident_id;
   const completedSteps = data?.incidents.filter((r) => !!r.outcome).length ?? 0;
   const currentStep = data?.factory_state.scenario_step ?? 0;
@@ -258,6 +263,13 @@ export default function App() {
       {error && (
         <div className="card" style={{ borderColor: "#fecdd3", background: "#fff1f2", color: "#9f1239" }}>
           <strong>API Error:</strong> {error}
+        </div>
+      )}
+
+      {latestHindsightError && (
+        <div className="card" style={{ borderColor: "#fecdd3", background: "#fff1f2", color: "#9f1239", fontSize: 12 }}>
+          <strong>Hindsight Warning ({latestHindsightError.incident_id || "BANK"}):</strong>{" "}
+          {latestHindsightError.summary.slice(0, 220)}
         </div>
       )}
 

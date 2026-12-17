@@ -71,9 +71,14 @@ class HindsightService:
         )
 
     def reset_sandbox(self) -> None:
-        """Clear local sandbox memory records and activity log for repeatable demo runs."""
+        """Clear local sandbox memory records, live Hindsight Cloud bank (if active), and activity log."""
         if self.sandbox_path.exists():
             self.sandbox_path.unlink()
+        if self._should_use_cloud() and self._client is not None and not self.simulate_outage:
+            try:
+                self._client.delete_bank(bank_id=self.bank_id)
+            except Exception:
+                pass
         self.activity_log.clear()
 
     def _log(
@@ -190,7 +195,7 @@ class HindsightService:
                     mem_type = getattr(item, "type", "experience")
                     memories.append(
                         MemoryReference(
-                            memory_id=f"hs-{idx+1}",
+                            memory_id=getattr(item, "id", None) or f"hs-{idx+1}",
                             summary=text,
                             relevance_score=max(0.5, 0.95 - idx * 0.08),
                             why_relevant=f"Hindsight TEMPR match ({mem_type}) for query.",
