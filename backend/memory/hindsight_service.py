@@ -39,8 +39,26 @@ class HindsightService:
         if self._should_use_cloud() and Hindsight is not None:
             try:
                 self._client = Hindsight(base_url=self.base_url, api_key=self.api_key)
+                self._ensure_bank()
             except Exception:
                 self._client = None
+
+    def _ensure_bank(self) -> None:
+        """Create or update the shared Hindsight bank so empty-bank recalls never 404."""
+        if self._client is None or self.simulate_outage:
+            return
+        try:
+            self._client.create_bank(
+                bank_id=self.bank_id,
+                name="FactorySight Operations Bank",
+                mission=(
+                    "Retain, recall, and synthesize industrial incident contexts, decisions, "
+                    "expected vs actual outcomes, delayed side effects across quality/inventory/production, "
+                    "and conditional operational lessons."
+                ),
+            )
+        except Exception:
+            pass
 
     def _should_use_cloud(self) -> bool:
         if self.mode == "local_sandbox":
@@ -79,6 +97,7 @@ class HindsightService:
                 self._client.delete_bank(bank_id=self.bank_id)
             except Exception:
                 pass
+            self._ensure_bank()
         self.activity_log.clear()
 
     def _log(
@@ -211,6 +230,17 @@ class HindsightService:
                 )
                 return memories, "HINDSIGHT_CLOUD"
             except Exception as exc:
+                err_str = str(exc)
+                if "404" in err_str and "not found" in err_str.lower():
+                    self._ensure_bank()
+                    self._log(
+                        "RECALL",
+                        f"Initialized empty bank '{self.bank_id}'; 0 prior memories for {incident_id or 'query'}.",
+                        incident_id=incident_id,
+                        details={"query": query, "count": 0},
+                        mode_override="HINDSIGHT_CLOUD",
+                    )
+                    return [], "HINDSIGHT_CLOUD"
                 self._log(
                     "ERROR",
                     f"Hindsight Cloud RECALL error ({exc}); returning 0 memories (never fabricated).",
